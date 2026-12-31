@@ -2278,8 +2278,9 @@ test("private question tags share one record and restore company practice", asyn
   await expect(page.getByText("No questions in this view.")).toBeVisible();
   await page.goto(url(second.id));
   await click("Practice question");
+  await page.getByLabel("Target level").selectOption("Senior");
   await page.getByLabel("Your response").fill("We revised the launch.");
-  await click("Finish practice");
+  await click("Submit answer");
   await click("Edit question");
   await expect(dialog.getByRole("button", { name: "Remove Collaboration" })).toBeVisible();
   const judgment = dialog.getByRole("checkbox", { name: "Judgment" });
@@ -2399,8 +2400,9 @@ test("Question Bank restores independent drafts and completed answers without a 
     await button("Save question").click();
     await button(type + " prompt").click();
     if (type === "Behavioral") {
+      await page.getByLabel("Target level").selectOption("Junior");
       await page.getByLabel("Your response").fill("Independent example");
-      await button("Finish practice").click();
+      await button("Submit answer").click();
     } else {
       await page.getByRole("textbox", { name: "Core entities", exact: true }).fill("Account");
       await button("Back to questions").click();

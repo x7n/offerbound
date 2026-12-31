@@ -273,6 +273,10 @@ export function Questions({ company, plan, save, update }: BankProps) {
     if (!open || (open.role && !context))
       return <p>Draft unavailable. <button onClick={close}>Back to questions</button></p>;
     return <PracticeWorkspace company={context} plan={plan} initial={open} label={round ? label : open.label}
+      onDraftChange={id => {
+        if (query.draft && query.draft !== id) void replace({ draft: id });
+        else if (query.resume && query.resume !== id) void replace({ resume: id });
+      }}
       close={close} persist={(sessions, practice) => context
         ? updateCompany({ ...context, sessions, practice })
         : save({ ...plan, sessions })} />;
@@ -301,6 +305,7 @@ export function Questions({ company, plan, save, update }: BankProps) {
               id: q?.id ?? crypto.randomUUID(),
               version: (q ? (q.version ?? 1) : 0) + 1,
               focus: type === "System design" && brief.data.length ? brief.data : undefined,
+              weights: q?.type === type ? q.weights : undefined,
               criteria: type === "Behavioral" ? (criteriaChanged ? selected : prior) : undefined,
               companies,
               categoryIds: type === "Behavioral" ? data.getAll("categoryIds") as Prompt["categoryIds"] : undefined,

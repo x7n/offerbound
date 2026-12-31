@@ -160,7 +160,7 @@ test("Today returns to the exact question draft and clears its link on finish", 
   await expect(page.getByLabel("Your response")).toHaveValue("Second round only");
   await page.reload();
   await expect(page.getByLabel("Your response")).toHaveValue("Second round only");
-  await click("Finish practice");
+  await click("Submit answer");
   await expect(page).toHaveURL(url + "&view=Questions&round=" + stages[0].interviews[1].id);
   await page.reload();
   await expect(page.getByText("Practice history (1)")).toBeVisible();
@@ -195,7 +195,7 @@ test("QB and PH: aligned filters, exact draft scope, standalone and round histor
   await expect(type).toHaveValue("Behavioral");
   await click("Resume practice");
   await expect(page.getByLabel("Your response")).toHaveValue(answer);
-  await click("Finish practice");
+  await click("Submit answer");
   await page.getByText("Practice history (1)").click();
   await expect(page.getByText(/Standalone · Unassessed/)).toBeVisible();
   await page.goto(url);
@@ -211,14 +211,14 @@ test("QB and PH: aligned filters, exact draft scope, standalone and round histor
   await click("Practice question");
   await expect(page.getByLabel("Your response")).toHaveValue("");
   await page.getByLabel("Your response").fill("Second round");
-  await click("Finish practice");
+  await click("Submit answer");
   expect((await state()).practice[0].round).toBe(stages[0].interviews[1].id);
   await page.goto(url);
   await expect(page.getByText(/1 of 2 expected/)).toBeVisible();
   await browse.first().click();
   await click("Resume practice");
   await expect(page.getByLabel("Your response")).toHaveValue("First round");
-  await click("Finish practice");
+  await click("Submit answer");
   expect((await state()).practice[0]).toMatchObject({
     round: stages[0].interviews[0].id,
     prompt: "Describe a difficult decision.\nAn incident",
@@ -232,20 +232,20 @@ test("practice keeps the response but revokes approval when a default disappears
   await click("Practice question");
   const draft = page.getByLabel("Your response");
   await draft.fill(answer);
-  await click("Evaluate response");
+  await click("Evaluate answer");
   await expect(page.getByText("Approve and send")).toBeVisible();
   const other = await page.context().newPage();
   await other.goto("/agents");
   await other.getByLabel("Default agent and model").selectOption("");
   await expect(page.getByText("Approve and send")).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Evaluate response" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Evaluate answer" })).toBeDisabled();
   await other.close();
   await page.getByRole("main").getByRole("link", { name: "Settings" }).press("Enter");
   await setDefault(page, "Preferred");
   await page.goBack();
   await expect(draft).toHaveValue(answer);
   await expect(page.getByText("Approve and send")).toHaveCount(0);
-  await click("Evaluate response");
+  await click("Evaluate answer");
   await expect(page.getByText(/request\(s\) to Preferred · Codex/)).toBeVisible();
 });
 
@@ -288,7 +288,7 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
   await click("Use this story");
   await expect(page.getByText(/No documented company signal/)).toBeVisible();
   await changeDefault(page);
-  await click("Evaluate response");
+  await click("Evaluate answer");
   await expect(page.getByText(/request\(s\) to Alternate · Codex/)).toBeVisible();
   const settings = await page.context().newPage();
   await settings.route("**/local-assessment", (route) =>
@@ -299,19 +299,19 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
   await settings.reload();
   await expect(page.getByText("Approve and send")).toHaveCount(0);
   await expect(page.getByText(/Default model · Alternate · Codex · gpt-6.2-sol/)).toBeVisible();
-  await click("Evaluate response");
+  await click("Evaluate answer");
   await expect(page.getByText("Approve and send")).toBeVisible();
   await manageConnections(settings);
   await settings.getByText("Test Alternate", { exact: true }).click();
   await expect(page.getByText("Approve and send")).toHaveCount(0);
   await expect(page.getByText(/Default model · Alternate · Codex · gpt-6.2-sol/)).toBeVisible();
   await settings.close();
-  await click("Evaluate response");
+  await click("Evaluate answer");
   await expect(page.getByText(/request\(s\) to Alternate · Codex/)).toBeVisible();
   expect(requests).toHaveLength(0);
   await click("Approve and send");
   await expect(page.getByText(/Request failed/)).toBeVisible();
-  await click("Evaluate response");
+  await click("Evaluate answer");
   await click("Approve and send");
   await expect(page.getByText("Improve with agent")).toBeVisible({
     timeout: 100000,
@@ -340,25 +340,17 @@ test("BP: private story, consent, retry and evidence-only rewrite approval", asy
   await expect(page.getByLabel("Your response")).toHaveValue(
     new RegExp("error rate"),
   );
-  await click("Finish practice");
+  await click("Submit answer");
   const [s] = (await state()).sessions;
   for (const request of requests)
     expect(Object.keys(request as object).sort()).toEqual(["coach", "engine", "provider"]);
-  for (const receipt of [
-    s.evaluations[0].findings[0].receipt,
-    s.evaluations[1].findings[0].receipt,
-    s.changes[0].receipt,
-  ]) expect(receipt).toMatchObject({ profileId: alternate, profileName: "Alternate" });
+  expect(s.receipts).toHaveLength(3);
+  for (const receipt of s.receipts)
+    expect(receipt).toMatchObject({ profileId: alternate, profileName: "Alternate" });
   expect(s.story).toBe(answer);
-  expect(s.changes[0].applied).toBe(true);
-  expect(s.evaluations[1]).toMatchObject({
-    revision: 1,
-    answer,
-    rubric: 1,
-    runbook: 1,
-    complete: true,
-  });
-  expect(s.evaluations[1].target).toContain("Senior");
+  expect(s.rewritten).toBe(true);
+  expect(s.evaluations).toEqual([]);
+  expect(s.evaluated).toBe(false);
   expect(s.revision).toBe(2);
 });
 test("RB: level anchors, missing evidence and unsupported claims", () => {
@@ -457,7 +449,7 @@ test("RB: separate company checks retain their own runbook and core evidence", a
       await expect(page.getByText(/Feedback is out of date/)).toBeVisible();
       await expect(page.getByText(/Draft saved locally · Unassessed/)).toBeVisible();
     }
-    await click("Evaluate response");
+    await click("Evaluate answer");
     await click("Approve and send");
     if (!i) {
       await expect(page.getByText("Evaluating 2 of 2")).toBeVisible();
@@ -488,7 +480,7 @@ test("RB: separate company checks retain their own runbook and core evidence", a
   await page.getByLabel("Filter by role").selectOption(roles[0].id);
   await click("Resume practice");
   await expect(page.getByText("Improve with agent")).toHaveCount(2);
-  await click("Finish practice");
+  await click("Submit answer");
   await page.getByRole("link", { name: "Runbook" }).click();
   await click("Edit signal");
   await page.getByLabel("Private notes").fill("Updated observation");
@@ -612,7 +604,7 @@ test("BP: only a confirmed saved story enters practice", async ({ page }) => {
   expect((await state()).sessions[0].origin).toEqual(s.origin);
   await groupedEdit("historyRedo", "An unrelated response.");
   await expect(response).toHaveValue("An unrelated response.");
-  await click("Finish practice");
+  await click("Submit answer");
   const [replacement] = (await state()).sessions;
   expect(replacement.story).toBeUndefined();
   expect(replacement.origin).toBeUndefined();
@@ -718,7 +710,7 @@ test("BP: retry saves the proposal and replacement retires assistance", async ({
         };
     await route.fulfill({ json: { usage: {}, feedback } });
   });
-  await click("Evaluate response");
+  await click("Evaluate answer");
   await click("Approve and send");
   await click("Improve with agent");
   const additional = page.getByLabel(/Additional evidence/);
@@ -782,9 +774,9 @@ test("BP: retry saves the proposal and replacement retires assistance", async ({
   expect((await state()).sessions[0].rewritten).toBe(true);
   await response.evaluate(() => document.execCommand("redo"));
   await expect(response).toHaveValue("I wrote a different response.");
-  await click("Finish practice");
+  await click("Submit answer");
   const saved = await state();
-  expect(saved.sessions[0].changes[0].applied).toBe(true);
+  expect(saved.sessions[0].receipts).toHaveLength(2);
   expect(saved.practice[0].assistance).toBe("Unassessed");
 });
 
@@ -849,7 +841,7 @@ test("PH: a changed interview cannot accept a stale draft's first edit", async (
     localStorage.setItem(key, JSON.stringify(plan));
   }, key);
   await expect(page.getByLabel("Your response")).not.toBeEditable();
-  await expect(page.getByRole("button", { name: "Finish practice" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Submit answer" })).toBeDisabled();
   await click("Back to questions");
   await expect(page.getByLabel("Filter by type")).toHaveValue("Coding");
   await expect(page.getByText("Merge lists")).toBeVisible();
@@ -896,10 +888,10 @@ test("BP: failed reassessment and rewrite retain usage and completed feedback", 
       },
     });
   });
-  await click("Evaluate response");
+  await click("Evaluate answer");
   await click("Approve and send");
   await expect(page.getByText("Improve with agent")).toBeVisible();
-  await click("Evaluate response");
+  await click("Evaluate answer");
   await click("Approve and send");
   await expect(page.getByText(/Request failed/)).toBeVisible();
   await expect(page.getByText(/Draft saved locally · Evaluated/)).toBeVisible();
@@ -910,15 +902,16 @@ test("BP: failed reassessment and rewrite retain usage and completed feedback", 
   await expect(page.getByText(/Request failed/)).toBeVisible();
   await expect(page.getByText("Apply rewrite")).toHaveCount(0);
   await click("Keep my response");
-  await click("Finish practice");
+  await click("Submit answer");
   const saved = await state();
   expect(saved.practice[0].assistance).toBe("Evaluated");
   await page.getByText("Practice history (1)").click();
   await expect(page.getByText(/Leadership.* · Evaluated/)).toBeVisible();
   const [record] = saved.sessions;
-  const [completed, failed] = record.evaluations;
+  expect(record.evaluations).toHaveLength(1);
+  const [completed] = record.evaluations;
   expect(completed.findings[0].receipt.outcome).toBe("Completed");
-  expect(failed.findings[0].receipt).toMatchObject({
+  expect(record.receipts[0]).toMatchObject({
     outcome: "Failed",
     usage: assessmentUsage,
   });
@@ -1022,7 +1015,7 @@ test("PH: reordered interviews use their position at finish", async ({ page }) =
   await browse.last().click();
   await click("Resume practice");
   await expect(page.locator(".practice-session")).toContainText(label);
-  await click("Finish practice");
+  await click("Submit answer");
   const saved = await state();
   expect(saved.sessions[0].label).toBe(label);
   expect(saved.practice[0]).toMatchObject({
@@ -1101,7 +1094,7 @@ test("PH: Overview recommends the saved question in the second round", async ({
   expect(new URL(page.url()).searchParams.get("round")).toBe(stages[0].interviews[1].id);
   await click("Resume practice");
   await expect(page.getByLabel("Your response")).toHaveValue(answer);
-  await click("Finish practice");
+  await click("Submit answer");
   await page.goto(url);
   await expect(next.locator("h2")).toContainText("Interview 1");
   await expect(next.getByRole("button", { name: "Start practice" })).toBeVisible();
@@ -1135,7 +1128,7 @@ test("BP: rewrite receipts distinguish identically named findings", async ({ pag
   await page.getByText("Browse questions").first().click();
   await click("Practice question");
   await page.getByLabel("Your response").fill(answer);
-  await click("Evaluate response");
+  await click("Evaluate answer");
   await click("Approve and send");
   const improve = page.getByRole("button", { name: "Improve with agent" });
   await expect(improve).toHaveCount(3);
@@ -1145,7 +1138,7 @@ test("BP: rewrite receipts distinguish identically named findings", async ({ pag
   await click("Approve and send");
   await expect(page.getByText("Proposed rewrite")).toBeVisible();
   await click("Keep my response");
-  await click("Finish practice");
+  await click("Submit answer");
   expect((await state()).sessions[0].changes[0].criterion).toBe(
     "Company signal · 3 · Personal ownership",
   );
@@ -1178,7 +1171,7 @@ for (const kind of ["criterion", "rewrite"]) {
           };
       await route.fulfill({ json: { usage: {}, feedback } });
     });
-    await click("Evaluate response");
+    await click("Evaluate answer");
     if (kind === "rewrite") {
       await click("Approve and send");
       await click("Improve with agent");
@@ -1241,7 +1234,7 @@ test("RB: streaming feedback never appears under revised company checks", async 
       },
     } });
   });
-  await click("Evaluate response");
+  await click("Evaluate answer");
   await click("Approve and send");
   await expect(page.getByText("Evaluating 3 of 3")).toBeVisible();
   await expect(page.getByText("First assessment")).toBeVisible();
@@ -1291,7 +1284,7 @@ test("BP: persistent quota failure allows discarding only the unsaved evaluation
       write.call(this, name, value);
     };
   }, key);
-  await click("Evaluate response");
+  await click("Evaluate answer");
   await click("Approve and send");
   await expect(page.getByText(/Unsaved · Evaluated/)).toBeVisible();
   await click("Retry saving");
@@ -1330,7 +1323,7 @@ for (const change of ["runbook change", "response edit"]) {
         },
       });
     });
-    await click("Evaluate response");
+    await click("Evaluate answer");
     await click("Approve and send");
     await click("Improve with agent");
     const evidence = page.getByLabel(/Additional evidence/);
@@ -1362,7 +1355,7 @@ for (const change of ["runbook change", "response edit"]) {
     expect(requests).toHaveLength(1);
     expect(JSON.stringify(await state())).not.toContain("Only the first page.");
     await click("Return to evaluation");
-    await click("Evaluate response");
+    await click("Evaluate answer");
     await click("Approve and send");
     const improve = page.getByRole("button", { name: "Improve with agent" });
     await expect(improve).toHaveCount(change === "response edit" ? 1 : 2);
@@ -1373,3 +1366,90 @@ for (const change of ["runbook change", "response edit"]) {
     await expect(evidence).toBeEditable();
   });
 }
+
+test("guided answers keep independent targets and score only the submitted revision", async ({ page }, info) => {
+  const { click, state } = await seed(page);
+  const calls: string[] = [];
+  await page.route("**/local-assessment", route => {
+    const { coach } = route.request().postDataJSON();
+    calls.push(coach.answer);
+    if (calls.length === 2) return route.fulfill({ status: 502, json: { usage: {} } });
+    return route.fulfill({ json: { usage: {}, feedback: {
+      evidence: "I isolated retries by tenant.", relationship: "demonstrates",
+      verdict: "Meets bar", reason: "You separated noisy tenants.",
+      followUp: "How did you validate the change?",
+    } } });
+  });
+  await click(question.text);
+  const target = page.getByLabel("Target level");
+  await expect(target).toHaveValue("Senior");
+  await page.getByLabel("Situation").fill("Two teams shared a delivery queue.");
+  await page.getByLabel("Behavior", { exact: true }).fill("I isolated retries by tenant.");
+  const impact = page.getByRole("textbox", { name: "Impact", exact: true });
+  await impact.fill("We shipped on time.");
+  await page.screenshot({ path: info.outputPath("guided.png") });
+  await click("Evaluate answer");
+  expect(calls).toEqual([]);
+  await click("Approve and send");
+  await expect(page.getByText("Overall · 3.0 / 3").first()).toBeVisible();
+  await target.selectOption("Staff");
+  await impact.fill("Two teams adopted the new queue.");
+  await target.selectOption("Senior");
+  await expect(impact).toHaveValue("We shipped on time.");
+  await impact.fill("Escalations fell by 20%.");
+  await click("Submit answer");
+  const snapshot = (await state()).sessions.find((s: { finished?: string }) => s.finished);
+  expect(snapshot.evaluations).toEqual([]);
+  expect(snapshot.answer).toContain("Escalations fell by 20%.");
+  await click(question.text);
+  await expect(target).toHaveValue("Staff");
+  const resumed = new URL(page.url());
+  await expect(impact).toHaveValue("Two teams adopted the new queue.");
+  await click("History (1)");
+  await click("View answer");
+  await click("Score this submission");
+  await click("Approve and send");
+  await expect(page.getByText(/Request failed/)).toBeVisible();
+  await click("Score this submission");
+  await click("Approve and send");
+  await expect(page.getByText("Score this submission")).toHaveCount(0);
+  expect(calls.slice(1)).toEqual([snapshot.answer, snapshot.answer]);
+  const saved = (await state()).sessions.find((s: { finished?: string }) => s.finished);
+  expect(saved.evaluations).toHaveLength(1);
+  expect(saved.evaluations[0]).toMatchObject({ answer: snapshot.answer, revision: snapshot.revision });
+  await click("Restart from this version");
+  await expect(target).toHaveValue("Senior");
+  await expect(impact).toHaveValue("Escalations fell by 20%.");
+  await expect.poll(() => new URL(page.url()).searchParams.get("resume")).not.toBe(resumed.searchParams.get("resume"));
+  await page.reload();
+  await expect(target).toHaveValue("Senior");
+  await impact.fill("A different outcome.");
+  await click("History (1)");
+  await click("View answer");
+  page.once("dialog", dialog => dialog.dismiss());
+  await click("Restart from this version");
+  await click("Draft");
+  await expect(impact).toHaveValue("A different outcome.");
+  await click("History (1)");
+  await click("View answer");
+  page.once("dialog", dialog => dialog.accept());
+  await click("Restart from this version");
+  await expect(impact).toHaveValue("Escalations fell by 20%.");
+  await expect(page.getByText(/Overall ·/)).toHaveCount(0);
+  expect((await state()).sessions).toHaveLength(3);
+  await target.selectOption("Staff");
+  await expect(page).toHaveURL(resumed.href);
+  await page.reload();
+  await expect(impact).toHaveValue("Two teams adopted the new queue.");
+  await page.goBack();
+  await expect(page.getByLabel("Filter by role")).toBeVisible();
+});
+
+test("runbook weights only affect the configured question and level", async () => {
+  const { overall } = await import("../answer");
+  const rows = [{ name: "Collaboration", score: 3 }, { name: "Judgment", score: 1 }];
+  const weighted = { ...question, weights: { Staff: { Collaboration: 3 } } };
+  expect(overall(rows, question, "Staff")).toBe("2.0");
+  expect(overall(rows, weighted, "Staff")).toBe("2.5");
+  expect(overall(rows, weighted, "Junior")).toBe("2.0");
+});

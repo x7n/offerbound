@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { assessment, receipt } from "../agents";
-import { anchors, designBrief, designRequestLimit, designRequestSize, designTarget, expectations, rubric, design, designAnswer, evidence, names, report, sections, validateDesign, written } from "../design";
+import { fullReview, anchors, designBrief, designRequestLimit, designRequestSize, designTarget, expectations, rubric, design, designAnswer, evidence, names, report, sections, validateDesign, written } from "../design";
 import { evaluation, findingLabel, session } from "../interviews";
 import { criterion, evidenceLimit, rewrite, validateCoach } from "../coaching";
 import { anchors as behavioralChecks, noRoleTarget, documentedSignals, rubricVersion, signalExpectation } from "../runbook";
@@ -116,6 +116,9 @@ const savedReport = report.extend({
   revision: integer, rubric: z.literal(rubric), runbook: z.int().positive(), answer: storedAnswer, cards: z.array(card).min(1),
 });
 export const history = {
+  receipts: z.array(historyReceipt).optional(),
+  copiedRewrite: session.shape.copiedRewrite,
+  needsLevel: session.shape.needsLevel,
   evaluated: session.shape.evaluated,
   rewritten: session.shape.rewritten,
   evaluations: z.array(evaluation.extend({
@@ -221,7 +224,7 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
     }
     const role = s.role ? historicalRole(s.role, e.target) : undefined;
     if (s.role ? !role : e.target !== noRoleTarget) return false;
-    const core = behavioralChecks(s.question, role);
+    const core = behavioralChecks(s.question, role, e.practiceLevel);
     const betweenRequests = !e.complete && !!e.findings.at(-1)?.feedback;
     if (!outcomes(e.findings, e.complete || betweenRequests) || (e.complete && e.findings.length < core.length)) return false;
     const signals: SignalEvidence[] = [];
@@ -265,7 +268,7 @@ export function consistentBehavior(s: Session, checkSignals: CheckSignals, quest
       if (next && next !== JSON.stringify([change.proposal, e.story, e.origin])) return false;
     }
   }
-  return s.rewritten ? applied.size > 0 : !applied.has(s.revision - 1);
+  return s.rewritten ? applied.size > 0 || !!s.copiedRewrite || (!!s.finished && !!s.receipts?.some(r => r.outcome === "Completed")) : !applied.has(s.revision - 1);
 }
 
 const signalText = /^Company signal: [^\n]+\nSource: [^\n]+\nCandidate notes: .*\nExample in action: [^\n]+$/s;
@@ -289,14 +292,16 @@ export function consistentDesign(s: Session, checkSignals: CheckSignals, indepen
     const fields = new Set([...Object.keys(prior?.fields ?? {}), ...Object.keys(answer.fields)]);
     if (!prior) fields.delete("Design notes");
     const changed = [...fields].filter(key => prior?.fields[key] !== answer.fields[key]).length;
-    const previousLevel = prior?.level ?? (s.role ? answer.level : "General");
+    const previousLevel = prior?.level ?? (s.role || s.practiceLevel ? answer.level : "General");
     const levelChanged = previousLevel !== answer.level ? 1 : 0;
     if (diagrams + changed + levelChanged > edits) return false;
     previous = snapshot;
   }
   for (const r of s.design.reports) {
     const inputs = names.map(section => ({ section, values: evidence(r.answer, section) }));
-    const scored = inputs.filter(row => row.values.length && (!r.check || row.section === r.check));
+    if (r.competencies && r.check) return false;
+    const review = r.competencies ? fullReview(r.answer) : undefined;
+    const scored = review?.map(row => ({ section: row.section, values: row.evidence })) ?? inputs.filter(row => row.values.length && (!r.check || row.section === r.check));
     if (!scored.length || !outcomes(r.cards, r.complete) ||
         (r.complete && r.cards.length < scored.length)) return false;
     const signals = r.cards.slice(scored.length).map(({ task }) => ({ expectation: task.expectation }));
@@ -305,7 +310,7 @@ export function consistentDesign(s: Session, checkSignals: CheckSignals, indepen
     const { task: first, receipt } = r.cards[0];
     const companyRequest = !r.check && !r.complete ? { companyBytes: designRequestSize(receipt, {
       ...first, section: "Company signals", mode: "Company", context: undefined,
-      expectation: "", evidence: scored.flatMap(row => row.values),
+      expectation: "", evidence: review?.[0]?.evidence ?? scored.flatMap(row => row.values),
     }) } : undefined;
     if (!checkSignals(r.runbook, signals, !r.check && r.complete, companyRequest)) return false;
     if (independent ? first.company !== "" : !first.company.trim()) return false;
@@ -317,8 +322,8 @@ export function consistentDesign(s: Session, checkSignals: CheckSignals, indepen
         (!s.role || !/^Role level: .{1,80} · Standalone$/su.test(suffix))) return false;
     for (const { section, values } of scored.slice(r.cards.length)) {
       if (designRequestSize(receipt, {
-        ...first, section, expectation: expectations[section], evidence: values,
-        context: scored.filter(row => row.section !== section).flatMap(row => row.values),
+        ...first, section, expectation: review?.find(row => row.section === section)?.expectation ?? expectations[section], evidence: values,
+        context: review ? [] : scored.filter(row => row.section !== section).flatMap(row => row.values),
       }) > designRequestLimit) return false;
     }
     for (const [i, { task, feedback, receipt }] of r.cards.entries()) {
@@ -328,10 +333,10 @@ export function consistentDesign(s: Session, checkSignals: CheckSignals, indepen
       const mode = r.check ? "Check" : section === "Company signals" ? "Company" : "Score";
       if (task.section !== section || task.mode !== mode || task.anchor !== anchors[r.answer.level] ||
           (section === "Company signals" ? !signalText.test(task.expectation) :
-            task.expectation !== expectations[section])) return false;
-      const values = inputs.filter(row => task.section === "Company signals" || row.section === task.section)
+            task.expectation !== (review?.[i]?.expectation ?? expectations[section]))) return false;
+      const values = review?.[0]?.evidence ?? inputs.filter(row => task.section === "Company signals" || row.section === task.section)
         .flatMap(row => row.values);
-      const context = inputs.filter(row => row.section !== task.section).flatMap(row => row.values);
+      const context = review ? [] : inputs.filter(row => row.section !== task.section).flatMap(row => row.values);
       if (task.version !== (s.question.version ?? 1) || task.question !== s.question.text ||
           task.constraints !== s.question.detail || task.rubric !== r.rubric || task.runbook !== r.runbook ||
           task.level !== r.answer.level || JSON.stringify(task.evidence) !== JSON.stringify(values) ||

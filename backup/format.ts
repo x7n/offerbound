@@ -32,6 +32,7 @@ const company = z.object({
   sessions: z.array(session.pick({
     id: true, role: true, round: true, question: true, label: true, answer: true,
     revision: true, finished: true, story: true, origin: true,
+    practiceLevel: true, practiceRole: true, parts: true,
   }).extend({ revision: z.int().nonnegative() })
     .refine(s => !s.finished || !!s.answer.trim())
     .refine(s => s.question.type === "Behavioral" ||
@@ -282,7 +283,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
       const key = q.id + "/" + version;
       // Shared practice snapshots omit role IDs from the original company.
       const activeCriteria = q.type === "Behavioral" ? q.criteria : undefined;
-      const value = JSON.stringify([q.text, q.detail, q.type, activeCriteria, q.focus, q.companies, q.categoryIds]);
+      const value = JSON.stringify([q.text, q.detail, q.type, activeCriteria, q.focus, q.companies, q.categoryIds, q.weights]);
       if (local) {
         const rolesKey = key + "/roles";
         const ids = JSON.stringify(q.roles);
@@ -306,7 +307,7 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
         check(s.role && rounds.get(s.round) === s.role && (type === "Other" || type === s.question.type), "practice session rounds");
       }
       if (!s.finished) {
-        const scope = JSON.stringify([s.question.id, s.question.type, s.role, s.round]);
+        const scope = JSON.stringify([s.question.id, s.question.type, s.role, s.round, s.needsLevel ? null : s.practiceLevel ?? s.design?.answer.level]);
         check(!drafts.has(scope), "practice drafts");
         drafts.add(scope);
       }
@@ -319,6 +320,10 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
           p.name === s.label && p.notes === s.answer && p.date === s.finished &&
           p.kind === "New practice" && !p.paused, "completed practice logs");
       } else check(!log, "practice logs");
+      if (s.needsLevel) check(!s.finished && !s.practiceLevel, "unselected practice level");
+      if (s.parts) check(s.question.type === "Behavioral" && s.parts.filter(p => p.trim()).join("\n\n") === s.answer, "guided answer");
+      if (s.practiceLevel && s.design) check(s.design.answer.level === s.practiceLevel, "design target");
+      for (const receipt of s.receipts ?? []) uniqueHistory(receipt.id);
       const evaluations = s.evaluations ?? [];
       const changes = s.changes ?? [];
       const session = { ...s, evaluations, changes };

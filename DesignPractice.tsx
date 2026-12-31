@@ -1,3 +1,5 @@
+import { overall } from "./answer";
+import styles from "./Answer.module.css";
 import { PracticePrompt } from "./PracticePrompt";
 import dynamic from "next/dynamic";
 import { DefaultModel } from "./DefaultModel";
@@ -6,14 +8,13 @@ import { ReceiptView } from "./AgentControls";
 import { profileLabel, type Receipt } from "./agents";
 import { coaching } from "./coaching";
 import {
-  anchors,
+  anchors, competencies, fullReview,
   designBrief,
   designRequestLimit,
   designRequestSize,
   designTarget,
   evidence,
   expectations,
-  level,
   names,
   rubric,
   scores,
@@ -105,7 +106,7 @@ export function DesignHistory({ s }: { s: Session }) {
           </p>
           <p className="response">{written(r.answer)}</p>
           <Scene scene={r.answer.scene} />
-          {s.finished && r.complete && !r.check && summary(r.cards, true)}
+          {s.finished && r.complete && !r.check && summary(r, s.question, true)}
           {r.cards.map((c) => (
             <Finding key={c.receipt.id} card={c} />
           ))}
@@ -114,7 +115,20 @@ export function DesignHistory({ s }: { s: Session }) {
     </>
   );
 }
-function summary(cards: Card[], history = false) {
+function summary(report: Report, question: Session["question"], history = false) {
+  const { cards } = report;
+  if (report.competencies) {
+    const rows = cards.filter(card => card.task.mode === "Score");
+    const mean = overall(rows.map((row, i) => ({
+      name: competencies[i][1], score: row.feedback!.score,
+    })), question, report.answer.level);
+    return <div className="record">
+      <strong className={styles.score}>Overall · {mean} / 4</strong>
+      {rows.map(({ task, feedback }, i) => <p key={task.section}>
+        {competencies[i][1]} · {feedback?.score} {scores[(feedback?.score ?? 1) - 1]}
+      </p>)}
+    </div>;
+  }
   const rated = cards
     .filter((c) => c.feedback?.score)
     .sort((a, b) => b.feedback!.score - a.feedback!.score);
@@ -159,11 +173,9 @@ function summary(cards: Card[], history = false) {
 function optional(n: Section) {
   return n === "Capacity" || n === "Data flow";
 }
-// Capacity remains a separate scoring category within requirements.
-const steps = names.filter(n => n !== "Capacity");
-function stepName(n: Section) {
-  return n === "Architecture" ? "High-level design" : n;
-}
+const steps = ["Requirements", "Core entities", "Architecture", "Deep dives"] as const;
+const titles = ["Requirements & scale", "Entities & interfaces", "High-level architecture", "Deep dives"];
+const groups: Section[][] = [["Requirements", "Capacity"], ["Core entities", "API"], ["Architecture", "Data flow"], ["Deep dives"]];
 const guidance: Record<Section, string> = {
   Requirements: "5 min · List the main user actions and measurable targets. Note what you’ll leave out.",
   Capacity: expectations.Capacity,
@@ -188,6 +200,9 @@ export type PracticeProps = {
   conflict: boolean;
   unsaved: boolean;
   stored: boolean;
+  tabs: (busy: boolean) => React.ReactNode;
+  picker: (busy: boolean) => React.ReactNode;
+  history?: React.ReactNode;
 };
 export function DesignPractice({
   s,
@@ -200,7 +215,7 @@ export function DesignPractice({
   conflict,
   unsaved,
   stored,
-  role,
+  role, tabs, picker, history,
 }: PracticeProps) {
   const q = s.question;
   const target = designTarget(company?.name ?? "Independent practice", role?.title ?? "", role?.level ?? "", label);
@@ -208,11 +223,9 @@ export function DesignPractice({
     fields: { "Design notes": s.answer },
     scene: "",
     diagramRevision: 0,
-    level:
-      level.options.find(
-        (l) => l.toLowerCase() === role?.level.trim().toLowerCase(),
-      ) ?? "General",
+    level: s.practiceLevel ?? "General",
   };
+  const weights = q.weights?.[answer.level];
   const reports = s.design?.reports ?? [],
     runbook = company?.runbookVersion ?? 1;
   const date = useLocalDate();
@@ -247,24 +260,15 @@ export function DesignPractice({
   const documented = company ? documentedSignals(company) : [];
   function tasks(check?: Section): DesignTask[] {
     const result: DesignTask[] = [];
-    for (const { section, values } of inputs) {
-      if (check && section !== check) continue;
-      if (values.length)
-        result.push({
-          ...shared,
-          section,
-          mode: check ? "Check" : "Score",
-          context: check
-            ? undefined
-            : inputs
-                .filter((row) => row.section !== section)
-                .flatMap((row) => row.values),
-          expectation: expectations[section],
-          evidence: values,
-        });
+    if (check) {
+      const values = evidence(answer, check);
+      if (values.length) result.push({ ...shared, section: check, mode: "Check",
+        expectation: expectations[check], evidence: values });
+    } else {
+      for (const row of fullReview(answer)) result.push({ ...shared, ...row, mode: "Score" });
     }
     if (!check && result.length) {
-      const values = result.flatMap((t) => t.evidence);
+      const values = result[0].evidence;
       for (const { expectation } of documented) {
         result.push({
           ...shared,
@@ -344,6 +348,7 @@ export function DesignPractice({
       rubric,
       runbook,
       check: review.check,
+      competencies: review.check ? undefined : true,
       cards: [],
       complete: false,
     };
@@ -433,12 +438,12 @@ export function DesignPractice({
       <>
         <button
           className={check ? "" : "main"}
-          disabled={disabled || !valid || !requests.length}
+          disabled={disabled || !valid || !requests.length || (!s.practiceLevel && !history)}
           onClick={() => setReview({ check, key: key(check) })}
         >
           {check
             ? "Check " + (check === "API" ? check : check.toLowerCase())
-            : "Evaluate full design"}
+            : history ? "Score this submission" : "Evaluate full design"}
         </button>
         {agent && !!requests.length && !valid && (
           <p>
@@ -475,9 +480,20 @@ export function DesignPractice({
   const shown =
     running && running.mode !== "Check" ? cards : (full?.cards ?? []);
   const signals = shown.filter((c) => c.task.mode === "Company");
+  const prompt = <PracticePrompt question={q} busy={!!running} unsaved={unsaved} close={close}>{tabs(!!running)}</PracticePrompt>;
+  if (history) return <section className={"design " + styles.workspace}>
+    {prompt}
+    {history}
+    {!s.evaluated && <>
+      <DefaultModel model={agent} />
+      {action()}
+      <p role="status">{running ? "Evaluating " + running.section : message}</p>
+    </>}
+  </section>;
   return (
-    <section className="studio practice-session design">
-      <PracticePrompt question={q} busy={!!running} unsaved={unsaved} close={close} />
+    <section className={"studio practice-session design " + styles.workspace}>
+      {prompt}
+      <div className={styles.line}>
       <small>
         {target} ·{" "}
         {unsaved
@@ -486,6 +502,15 @@ export function DesignPractice({
             ? "Draft saved locally"
             : "Saved locally as you type"}
       </small>
+      {picker(locked)}
+      </div>
+      <details>
+        <summary>Evaluation rubric · Four competencies</summary>
+        <p>{answer.level} · {shared.anchor}</p>
+        {competencies.map(([id, name, text]) => <p key={id}><b>{name}</b> · {text}{weights && " Weight · " + (weights[name] ?? 1)}</p>)}
+        <small>Overall is the {weights ? "weighted " : ""}mean of four scores from 1 to 4. Section checks are unscored.</small>
+        {brief.map(f => <p key={f.topic}>{f.priority} · {f.topic} · {f.check} · {f.anchor}</p>)}
+      </details>
       {conflict && (
         <p role="alert">
           Draft changed elsewhere. Copy your edits before reopening.
@@ -494,13 +519,13 @@ export function DesignPractice({
       {unsaved && !conflict && (
         <button onClick={retry}>Retry saving</button>
       )}
-      <nav className="design-steps" aria-label="Design steps">
+      <nav className={styles.jumps} aria-label="Design steps">
         {steps.map((n, index) => (
           <a key={n} href={"#" + slug(n)}>
             <span aria-hidden>
               {inputs.find(input => input.section === n)?.values.length ? "✓" : index + 1}
             </span>
-            {stepName(n)}
+            {titles[index]}
           </a>
         ))}
       </nav>
@@ -508,28 +533,20 @@ export function DesignPractice({
         <button onClick={() => control.current?.abort()}>Cancel request</button>
       )}
       <p role="status">{message}</p>
-      {full && !running && summary(full.cards)}
+      {full && !running && summary(full, q)}
       {!full && reports.some((r) => !r.check && r.complete) && (
         <p>Evaluation is out of date. Evaluate again.</p>
       )}
-      {names.map((n) => {
-        const next = n === "Capacity" ? undefined : steps[steps.indexOf(n) + 1];
+      <div className={styles.sheet}>
+      {steps.map((step, index) => <article key={step} id={slug(step)} tabIndex={-1}>
+        <h3><span>0{index + 1} </span>{titles[index]}</h3>
+        <small>{guidance[step]}</small>
+        {groups[index].map(n => {
         const check = reports.findLast((r) => r.check === n && r.complete);
         const active = running?.section === n;
         const card = shown.find((c) => c.task.section === n);
         return (
-          <article
-            className={"section" + (active ? " running" : "")}
-            tabIndex={-1}
-            id={slug(n)}
-            key={n}
-          >
-            <h3 className="actions">
-              {active && <span className="orb3" aria-hidden />}
-              {n !== "Capacity" && `${steps.indexOf(n) + 1}. `}{stepName(n)}
-              {optional(n) ? " · Optional" : ""}
-            </h3>
-            <small>{guidance[n]}</small>
+          <div className={active ? "running" : undefined} key={n} id={step === n ? undefined : slug(n)}>
             {n === "Deep dives" && answer.fields["Non-functional requirements"]?.trim() && (
               <aside>
                 <strong>Non-functional requirements</strong>
@@ -588,45 +605,18 @@ export function DesignPractice({
                 <p>Check out of date. Check again.</p>
               ))}
             {card && <Finding card={card} />}
-            {next && <a href={"#" + slug(next)}>Next · {stepName(next)}</a>}
-          </article>
+          </div>
         );
       })}
+      </article>)}
+      </div>
       <div
         className={"section" + (running?.mode === "Company" ? " running" : "")}
       >
         <h3>Full evaluation</h3>
-        <div className="bank-filters">
-          <label>
-            Target level
-            <select
-              disabled={locked}
-              value={answer.level}
-              onChange={(e) =>
-                edit({ ...answer, level: level.parse(e.target.value) })
-              }
-            >
-              {level.options.map((l) => (
-                <option key={l}>{l}</option>
-              ))}
-            </select>
-          </label>
-          <DefaultModel model={agent} />
-        </div>
-        <small>
-          {brief.length ? "Question focus" : "General rubric"} · Rubric v{rubric}{" "}
-          · Runbook v{runbook} · {shared.anchor}
-        </small>
-        {brief.map((f) => (
-          <p key={f.topic}>
-            {f.priority} · {f.topic} · {f.check} · {f.anchor}
-          </p>
-        ))}
-
-        <p>
-          Checks offer coaching only. Evaluate to score answered sections at{" "}
-          {answer.level} level.
-        </p>
+        <DefaultModel model={agent} />
+        <small>Rubric v{rubric} · Runbook v{runbook} · {shared.anchor}</small>
+        <p>Section checks offer coaching only. Full scoring considers the diagram and notes together.</p>
         {action()}
         {running?.mode === "Company" && (
           <p role="status">
@@ -640,7 +630,7 @@ export function DesignPractice({
         {company && full && !documented.length && <p>No documented company signal.</p>}
         <div className="actions">
           <button
-            disabled={disabled || !inputs.some((row) => row.values.length)}
+            disabled={disabled || !s.practiceLevel || !inputs.some((row) => row.values.length)}
             onClick={() => {
               if (
                 save({
@@ -653,7 +643,7 @@ export function DesignPractice({
                 close();
             }}
           >
-            Finish practice
+            Submit answer
           </button>
           <small>
             {full ? "Evaluated" : "Unassessed"} ·{" "}

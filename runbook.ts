@@ -1,5 +1,5 @@
 import type { Company, Role } from "./plan";
-import type { Prompt } from "./interviews";
+import { categoryLabels, type Prompt } from "./interviews";
 
 export const rubricVersion = 1;
 export const noRoleTarget = "No role · General baseline";
@@ -25,7 +25,7 @@ export const criteria = {
     "Claim success despite a known failure without follow-up",
   ],
 };
-const levels = {
+export const levels = {
   junior:
     "With guidance, solve a scoped task, explain a choice and check its immediate effect.",
   senior:
@@ -35,16 +35,17 @@ const levels = {
 };
 const general = "General baseline · Describe a concrete decision, your contribution and its effect.";
 
-export function anchors(question: Prompt, role?: Role) {
-  const level = role?.level.trim().toLowerCase();
+export function anchors(question: Prompt, role?: Role, practiceLevel?: string) {
+  const level = (practiceLevel ?? role?.level)?.trim().toLowerCase();
   const engineering = /\b(engineer|developer|sre)$/i.test(role?.title.trim() ?? "");
   const anchor =
-    engineering &&
+    (practiceLevel || engineering) &&
     (level === "junior" || level === "senior" || level === "staff")
       ? "Engineering · " + levels[level]
       : general;
 
-  return Object.entries(criteria)
+  const mapped = practiceLevel && question.categoryIds?.length ? question.categoryIds : [];
+  const rules = Object.entries(criteria)
     .filter(
       ([name]) =>
         !question.criteria?.length || question.criteria.includes(name),
@@ -58,6 +59,12 @@ export function anchors(question: Prompt, role?: Role) {
         "Insufficient evidence: the answer does not establish this behavior.",
       ].join(" "),
     }));
+  if (!mapped.length) return rules;
+  return mapped.map(id => ({
+    name: categoryLabels[id],
+    expectation: "Assess " + categoryLabels[id] + " using the relevant evidence from these checks. " +
+      rules.map(r => r.name + ": " + r.expectation).join(" "),
+  }));
 }
 
 export function documentedSignals(company: Pick<Company, "signals">) {

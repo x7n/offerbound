@@ -1,3 +1,6 @@
+import styles from "./Answer.module.css";
+import { behaviorScores, compose, overall, practiceTarget, submitted, type Level } from "./answer";
+import { level } from "./design";
 import { PracticePrompt } from "./PracticePrompt";
 import { DesignPractice, DesignHistory, type PracticeProps } from "./DesignPractice";
 import { StoryPicker } from "./StoryPicker";
@@ -32,7 +35,7 @@ import {
   type Company,
 } from "./plan";
 import { roleLabel } from "./readiness";
-import { anchors, documentedSignals, noRoleTarget, rubricVersion, signalExpectation } from "./runbook";
+import { anchors, levels, documentedSignals, noRoleTarget, rubricVersion, signalExpectation } from "./runbook";
 
 type Card = Evaluation["findings"][number];
 type Check = Pick<Card, "name" | "expectation" | "signal">;
@@ -41,6 +44,7 @@ type Props = {
   company?: Company;
   persist: (sessions: Session[], practice?: Company["practice"]) => boolean;
   initial: Session;
+  onDraftChange: (id: string) => void;
   label: string;
   close: () => void;
 };
@@ -49,6 +53,7 @@ function activeEvaluation(s: Session, company?: Company) {
   const matching = s.evaluations.filter(
     (e) =>
       e.revision === s.revision &&
+      e.practiceLevel === s.practiceLevel &&
       e.runbook === (company?.runbookVersion ?? 1) &&
       e.rubric === rubricVersion,
   );
@@ -80,6 +85,15 @@ function Evidence({ card, index }: { card: Card; index: number }) {
     </>
   );
 }
+function Scores({ result, question }: { result: Evaluation; question: Session["question"] }) {
+  const rows = behaviorScores(result);
+  if (!result.complete || !rows.length) return null;
+  const mean = overall(rows, question, result.practiceLevel);
+  return <div className="record">
+    <strong className={styles.score}>Overall · {mean} / 3</strong>
+    {rows.map(row => <p key={row.name}>{row.name} · {row.score} / 3</p>)}
+  </div>;
+}
 function Reports({ session: s }: { session: Session }) {
   return (
     <>
@@ -93,6 +107,7 @@ function Reports({ session: s }: { session: Session }) {
             {e.target} · Question v{s.question.version ?? 1} · Rubric v
             {e.rubric}
           </p>
+          {e.practiceLevel && <Scores result={e} question={s.question} />}
           {e.story && <small>{e.origin?.label ?? "Private story"}</small>}
           <p className="response">{e.answer}</p>
           {e.findings.map((c, i) => (
@@ -138,6 +153,7 @@ export function SessionHistory({
       </strong>
       <small>
         {s.design?.target ?? target(company, s)} ·{" "}
+        {s.practiceLevel && !s.design && [s.practiceRole, s.practiceLevel, ""].filter(v => v !== undefined).join(" · ")}
         {s.design
           ? "System design"
           : (s.origin?.label ??
@@ -146,9 +162,16 @@ export function SessionHistory({
       </small>
       <p className="response">{s.question.text}</p>
       <p className="response">{s.question.detail}</p>
-      <p className="response">{s.answer}</p>
+      {s.parts ? s.parts.map((part, i) => <div key={i}>
+        <strong>{["Situation", "Behavior", "Impact"][i]}</strong>
+        <p className="response">{part}</p>
+      </div>) : <p className="response">{s.answer}</p>}
       <DesignHistory s={s} />
       <Reports session={s} />
+      {!!s.receipts?.length && <details>
+        <summary>Earlier request receipts</summary>
+        {s.receipts.map(r => <ReceiptView key={r.id} entry={r} task="Practice" />)}
+      </details>}
     </div>
   );
 }
@@ -158,10 +181,16 @@ export function PracticeWorkspace({
   plan,
   persist,
   initial,
+  onDraftChange,
   label,
   close,
 }: Props) {
-  const [s, setSession] = useState(initial);
+  const [s, setSession] = useState<Session>(() => {
+    const { value, title } = practiceTarget(plan, company, initial);
+    return { ...initial, practiceLevel: value, practiceRole: title, needsLevel: value ? undefined : true };
+  });
+  const [history, setHistory] = useState(false);
+  const [selected, select] = useState<Session>();
   const [unsaved, setUnsaved] = useState(false);
   const sessions = (company ?? plan).sessions ?? [];
   const [stored, setStored] = useState(
@@ -171,15 +200,22 @@ export function PracticeWorkspace({
   const round = role?.stages
     ?.flatMap((stage) => stage.interviews)
     .find((r) => r.id === s.round);
+  const sameScope = (d: Session) => matchesDraft({ ...d, finished: undefined }, s);
+  const previous = sessions.filter(d => d.finished && sameScope(d)).reverse();
+  const draftFor = (value?: Level) => sessions.find(d => matchesDraft(d, s) &&
+    practiceTarget(plan, company, d).value === value);
   const conflict =
     (!!s.role && !role) ||
     (!!s.round &&
       (!round || (round.type !== "Other" && round.type !== s.question.type))) ||
     JSON.stringify(stored) !==
-      JSON.stringify(sessions.find((d) => d.id === initial.id)) ||
-    !!sessions.some((d) => d.id !== s.id && matchesDraft(d, s));
+      JSON.stringify(sessions.find((d) => d.id === s.id)) ||
+    !!sessions.some(d => d.id !== s.id && matchesDraft(d, s) &&
+      practiceTarget(plan, company, d).value === s.practiceLevel);
   function save(next: Session) {
     if (conflict) return false;
+    const pending = next;
+    if (next.finished) next = submitted(next);
     const discard =
       !next.finished &&
       !next.answer.trim() &&
@@ -187,7 +223,8 @@ export function PracticeWorkspace({
       !next.design?.reports.length &&
       !next.evaluations.length &&
       !next.changes.length;
-    const updated = discard ? sessions.filter(d => d.id !== next.id) : put(sessions, next);
+    const others = sessions.filter(d => d.id !== next.id);
+    const updated = discard ? others : next.finished ? [...others, next] : [next, ...others];
     let practice = company?.practice;
     if (company && next.finished && next.round && next.role) {
       const { question, source } = practiceText(next);
@@ -212,24 +249,91 @@ export function PracticeWorkspace({
     if (ok) setStored(discard ? undefined : session.parse(next));
     setUnsaved(!ok);
     setSession(
-      ok ? next : { ...next, finished: undefined, evaluated: undefined },
+      ok ? next : { ...pending, finished: undefined, evaluated: undefined },
     );
     return ok;
   }
-  const props = {
-    s,
-    company,
-    plan,
-    role,
-    label,
-    save: (draft: Session) => save({ ...draft, label }),
-    retry: () => save(s),
-    close,
-    conflict,
-    unsaved,
-    stored: !!stored,
+  function switchDraft(value: Level, source?: Session) {
+    if (conflict || unsaved) return;
+    const existing = draftFor(value);
+    if (source && existing && !window.confirm("Replace current draft? Your saved submissions will stay unchanged.")) return;
+    const base = source ?? s;
+    const copy = source || !existing;
+    const next: Session = copy ? {
+      ...base, id: existing?.id ?? (!s.practiceLevel && !source ? s.id : crypto.randomUUID()),
+      practiceLevel: value, needsLevel: undefined, practiceRole: source?.practiceRole ?? role?.title ??
+        practiceTarget(plan, company, { ...s, practiceRole: undefined, needsLevel: undefined, practiceLevel: value }).title,
+      finished: undefined, evaluated: undefined, evaluations: [], changes: [],
+      rewritten: base.rewritten, receipts: undefined, revision: base.revision + 1,
+      copiedRewrite: base.rewritten || undefined,
+      design: base.design && { ...base.design, reports: [], answer: { ...base.design.answer, level: value } },
+    } : existing;
+    const keep = sessions.filter(d => d.id !== next.id);
+    const hasContent = !!next.answer.trim() || !!next.design?.answer.scene || !!existing;
+    if (hasContent && !persist([next, ...keep], company?.practice)) {
+      window.alert("Could not save this draft. Your previous draft is unchanged.");
+      return;
+    }
+    setStored(hasContent ? session.parse(next) : undefined);
+    setSession(next);
+    select(undefined);
+    setHistory(false);
+
+    if (hasContent) onDraftChange(next.id);
+  }
+  function attach(result: Session) {
+    if (!selected || selected.evaluated || !selected.finished ||
+        JSON.stringify(selected) !== JSON.stringify(sessions.find(d => d.id === selected.id))) return false;
+    const complete = result.design ? result.design.reports.at(-1)?.complete : result.evaluations.at(-1)?.complete;
+    const next = submitted({ ...selected, design: result.design, evaluations: result.evaluations, evaluated: !!complete });
+    const practice = company?.practice?.map(p => p.id === next.id ? { ...p, assistance: practiceAssistance(next) } : p);
+    if (!persist(put(sessions, next), practice)) {
+      window.alert("Could not save the evaluation. Your submission is unchanged.");
+      return false;
+    }
+    select(session.parse(next));
+    return true;
+  }
+  const tabs = (busy: boolean) => <nav aria-label="Answer" className={styles.tabs}>
+    <button disabled={busy} aria-current={!history ? "page" : undefined}
+      onClick={() => { setHistory(false); select(undefined); }}>Draft</button>
+    <button disabled={busy || unsaved || conflict} aria-current={history ? "page" : undefined}
+      onClick={() => { setHistory(true); select(undefined); }}>History ({previous.length})</button>
+  </nav>;
+  if (history && !selected) return <section className={styles.workspace}>
+    <PracticePrompt question={s.question} busy={false} unsaved={false} close={close}>{tabs(false)}</PracticePrompt>
+    <div className={styles.sheet}>
+      <h3>Submission history</h3>
+      {!previous.length && <p>Submitted answers and their evaluations will appear here.</p>}
+      {previous.map((entry, i) => <div key={entry.id} className="record">
+        <strong>Version {previous.length - i} · {entry.practiceLevel ?? entry.design?.answer.level ?? entry.label}</strong>
+        <small>{entry.finished} · {evaluationStatus(entry.evaluated)}</small>
+        <button onClick={() => select(entry)}>View answer</button>
+      </div>)}
+    </div>
+  </section>;
+  const entry = selected ?? s;
+  const props: PracticeProps = {
+    s: entry, company, plan, role, label: selected?.label ?? label,
+    save: selected ? attach : draft => save({ ...draft, label }),
+    retry: () => save(s), close, conflict, unsaved, stored: !!stored, tabs,
+    history: selected && <>
+      <SessionHistory session={selected} company={company} />
+      <button disabled={conflict || unsaved} onClick={() =>
+        switchDraft(practiceTarget(plan, company, selected).value ?? "General", selected)}>
+        Restart from this version
+      </button>
+    </>,
+    picker: busy => <label>Target level
+      <select disabled={busy || unsaved || conflict} value={s.practiceLevel ?? ""}
+        onChange={e => switchDraft(level.parse(e.target.value))}>
+        <option disabled value="">Choose</option>
+        {level.options.map(l => <option key={l}>{l}</option>)}
+      </select>
+      {s.practiceRole && <small>{s.practiceRole}</small>}
+    </label>,
   };
-  return <PracticeAnswer {...props} />;
+  return <PracticeAnswer key={entry.id} {...props} />;
 }
 
 function practiceText(s: Session) {
@@ -269,6 +373,7 @@ function BehavioralPractice({
   stored,
   question,
   source,
+  tabs, picker, history,
 }: PracticeProps & { question: string; source: string }) {
   const q = s.question;
   const date = useLocalDate();
@@ -323,7 +428,7 @@ function BehavioralPractice({
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
   const busy = active !== undefined;
-  const checks: Check[] = anchors(q, role);
+  const checks: Check[] = anchors(q, role, s.practiceLevel);
   const coreCount = checks.length;
   for (const { signal, expectation } of company ? documentedSignals(company) : []) {
     checks.push({
@@ -382,6 +487,7 @@ function BehavioralPractice({
     }
     save({
       ...s,
+      parts: undefined,
       ...patch,
       answer,
       revision: s.revision + 1,
@@ -417,6 +523,7 @@ function BehavioralPractice({
       origin: s.origin,
       runbook,
       target: target(company, s),
+      practiceLevel: s.practiceLevel,
       rubric: rubricVersion,
       complete: false,
       findings,
@@ -534,23 +641,46 @@ function BehavioralPractice({
       </div>
     </section>
   );
+  const parts = s.parts ?? [s.answer, "", ""];
+  const weights = s.practiceLevel && q.weights?.[s.practiceLevel];
+  const hint = s.practiceLevel && s.practiceLevel !== "General" ?
+    levels[s.practiceLevel.toLowerCase() as keyof typeof levels] : s.practiceLevel ? "Explain your contribution and its effect." : "Choose a target level for tailored guidance.";
+  const prompt = <PracticePrompt question={q} busy={busy} unsaved={unsaved} close={close}>{tabs(busy)}</PracticePrompt>;
+  if (history) return <section className={styles.workspace}>
+    {prompt}
+    {history}
+    {!s.evaluated && <>
+      <DefaultModel model={agent} />
+      <button disabled={disabled || !canSend} onClick={() => setReview(consent)}>Score this submission</button>
+      {approve}
+      <p role="status">{message}</p>
+    </>}
+  </section>;
   return (
-    <section className="studio practice-session">
-      <PracticePrompt question={q} busy={busy} unsaved={unsaved} close={close} />
+    <section className={"studio practice-session " + styles.workspace}>
+      {prompt}
       <small>
-        {[label, target(company, s), company?.name].filter(Boolean).join(" · ")}
+        {[label, s.role ? target(company, s) : undefined, company?.name].filter(Boolean).join(" · ")}
       </small>
-      <div className="section">
+      <div className={styles.work}>
+      <div className={styles.sheet}>
+        <h3>Your answer</h3>
         <label>
-          {q.type === "Behavioral" ? "Your response" : "Design notes"}
+          Situation
           <textarea
             ref={response}
-            rows={8}
+            aria-label="Situation · Your response"
+            placeholder="What was at stake, and who was affected?"
+            rows={3}
             disabled={busy}
             readOnly={conflict}
-            value={s.answer}
+            value={parts[0]}
             onChange={(e) => {
               const answer = e.target.value;
+              if (parts[1] || parts[2]) {
+                const next: Session["parts"] = [answer, parts[1], parts[2]];
+                return edit(compose(next), { parts: next });
+              }
               const { inputType } = e.nativeEvent as InputEvent;
               const previous = removed.current;
               const undo = inputType === "historyUndo";
@@ -596,6 +726,16 @@ function BehavioralPractice({
             }}
           />
         </label>
+        {(["Behavior", "Impact"] as const).map((name, i) => <label key={name}>{name}
+          <textarea rows={3} disabled={busy} readOnly={conflict} value={parts[i + 1]}
+            placeholder={i ? "What changed for customers or the team? Include evidence." :
+              "What did you do personally? Explain how you made your choice."}
+            onChange={e => {
+              const next: NonNullable<Session["parts"]> = [...parts];
+              next[i + 1] = e.target.value;
+              edit(compose(next), { parts: next });
+            }} />
+        </label>)}
         {q.type === "Behavioral" && !s.answer.trim() && !disabled && (
           <StoryPicker
             onConfirm={(story, origin) => edit(story, { story, origin })}
@@ -620,8 +760,10 @@ function BehavioralPractice({
           <button onClick={retry}>Retry saving</button>
         )}
         <div className="actions">
+          {index === undefined && !busy && <button className="main"
+            disabled={disabled || !canSend || !s.practiceLevel} onClick={() => setReview(consent)}>Evaluate answer</button>}
           <button
-            disabled={disabled || !s.answer.trim()}
+            disabled={disabled || !s.answer.trim() || !s.practiceLevel}
             onClick={() => {
               if (
                 save({ ...s, finished: date, evaluated: !!current?.complete })
@@ -629,13 +771,27 @@ function BehavioralPractice({
                 close();
             }}
           >
-            Finish practice
+            Submit answer
           </button>
           <small>
             {s.round ? "Counts toward this round only." : "No round coverage."}{" "}
             No proficiency assigned.
           </small>
         </div>
+      </div>
+      <aside className={styles.guide}>
+        <div><h3>Practice target</h3>{picker(busy)}<small>{hint}</small></div>
+        <div><h3>Mapped categories</h3>
+          {checks.slice(0, coreCount).map(check => <details key={check.name}>
+            <summary>{check.name}</summary><p>{check.expectation}</p>
+            {weights && <small>Weight · {weights[check.name] ?? 1}</small>}
+          </details>)}
+          <details><summary>Scoring rubric</summary>
+            <p>1 · Below bar<br/>2 · Insufficient evidence<br/>3 · Meets bar</p>
+            <small>Overall is the {weights ? "weighted " : ""}mean of category scores. Company signals are reviewed separately.</small>
+          </details>
+        </div>
+      </aside>
       </div>
       {q.type === "Behavioral" && (
         <>
@@ -666,15 +822,7 @@ function BehavioralPractice({
               <button onClick={reset}>Return to evaluation</button>
             </>
           )}
-          {index === undefined && !busy && (
-            <button
-              className="main"
-              disabled={disabled || !canSend}
-              onClick={() => setReview(consent)}
-            >
-              Evaluate response
-            </button>
-          )}
+          {current?.complete && !busy && <Scores result={current} question={q} />}
           {agent && !canSend && s.answer.trim() && !chosen && (
             <p>
               Use up to 8,000 response characters, 6,000 prompt and detail
@@ -688,7 +836,7 @@ function BehavioralPractice({
             </button>
           )}
           <p aria-live="polite">{message}</p>
-          {checks.map((check, i) => {
+          {(busy || cards.length ? checks : []).map((check, i) => {
             const card = cards[i];
             const running = !stale && i === active?.index;
             return (

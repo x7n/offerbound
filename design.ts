@@ -142,6 +142,7 @@ export const designAnswer = z.object({
 });
 export type Answer = z.infer<typeof designAnswer>;
 export const report = z.object({
+  competencies: z.literal(true).optional(),
   revision: z.number(),
   answer: designAnswer,
   runbook: z.number(),
@@ -256,4 +257,23 @@ export function written(answer: Answer) {
       .join("\n\n") ||
     (evidence(answer, "Architecture").length ? "Architecture diagram" : "")
   );
+}
+
+// Keep the established section identifiers on the wire. Full reviews use a
+// competency prompt and can cite any part of the design, including the scene.
+export const competencies = [
+  ["Requirements", "Requirements / scope", "Prioritize use cases, exclusions and measurable objectives under the expected load."],
+  ["Architecture", "Architecture / data flow", "Trace a request through the diagram, interfaces and notes. Assess recovery from partial failure."],
+  ["Deep dives", "Technical depth / trade-offs", "Compare viable alternatives against the stated requirements. Check costs, containment and validation."],
+  ["API", "Clarity of reasoning", "Trace an example through the interfaces. Explain how constraints justify the decisions."],
+] as const;
+export function fullReview(answer: Answer) {
+  const all = names.flatMap(section => evidence(answer, section));
+  if (!all.length) return [];
+  return competencies.map(([section, name, guidance]) => ({
+    section,
+    expectation: name + ". " + guidance,
+    evidence: all,
+    context: [] as DesignTask["evidence"],
+  }));
 }

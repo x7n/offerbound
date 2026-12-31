@@ -252,10 +252,10 @@ test("SD: invisible shapes survive reopening without qualifying for finish", asy
   ]);
   await page.reload();
   await expect(page.getByLabel("Design notes")).toBeEditable();
-  for (const name of ["Check architecture", "Evaluate full design", "Finish practice"])
+  for (const name of ["Check architecture", "Evaluate full design", "Submit answer"])
     await expect(page.getByRole("button", { name })).toBeDisabled();
   await notes.fill("Queue");
-  await expect(page.getByRole("button", { name: "Finish practice" })).toBeEnabled();
+  await expect(page.getByRole("button", { name: "Submit answer" })).toBeEnabled();
 });
 test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", async ({
   page,
@@ -332,9 +332,9 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   await expect(check).toBeVisible();
   await click("Evaluate full design");
   await click("Approve and send");
-  await expect(page.getByText("1 of 7 sections scored")).toBeVisible();
+  await expect(page.getByText("Overall · 3.0 / 4")).toBeVisible();
   await expect(
-    page.getByRole("link", { name: "Capacity · Skipped" }),
+    page.getByText("Requirements / scope · 3 Meets bar"),
   ).toBeVisible();
   const { revision, design } = (await state()).sessions[0];
   // Open the actual canvas and scored history on a fresh, unauthorized device.
@@ -376,7 +376,7 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
     await fresh.getByRole("button", { name: "Resume practice" }).click();
     const restoredCanvas = fresh.locator(".drawing canvas.excalidraw__canvas.interactive");
     await expect(restoredCanvas).toBeVisible();
-    await expect(fresh.getByText("1 of 7 sections scored")).toBeVisible();
+    await expect(fresh.getByText("Overall · 3.0 / 4")).toBeVisible();
     await expect(fresh.getByLabel("Design notes")).toHaveValue("Delayed queue");
     await restoredCanvas.click();
     await fresh.keyboard.press("ControlOrMeta+a");
@@ -417,14 +417,14 @@ test("SD-1/2, PH-1/2: draw and restore, then finish only the chosen scope", asyn
   await click("Practice question");
   await expect(page.getByLabel("Design notes")).toHaveValue("");
   await page.getByLabel("Core entities", { exact: true }).fill("Job");
-  await click("Finish practice");
+  await click("Submit answer");
   expect((await state()).practice[0]).toMatchObject({
     round: round.id,
     assistance: "Unassessed",
   });
   await page.goto(url + "&view=Questions");
   await click("Resume practice");
-  await click("Finish practice");
+  await click("Submit answer");
   expect((await state()).practice).toHaveLength(1);
   expect(
     (await state()).sessions.filter((s: { finished?: string }) => s.finished),
@@ -451,7 +451,7 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
       );
     else expect(JSON.stringify(t)).not.toContain("Own recovery");
     if (t.section === "Architecture") {
-      expect(t.context).toContainEqual({
+      expect(t.evidence).toContainEqual({
         field: "Functional requirements",
         value: "Bounded retries",
       });
@@ -593,27 +593,21 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
   await send("Evaluate full design");
   await finish("Evaluating Requirements · Bounded");
   await finish(companyProgress);
-  await expect(page.getByText("3 of 7 sections scored")).toBeVisible();
+  await expect(page.getByText("Overall · 3.0 / 4")).toBeVisible();
   await send("Evaluate full design");
   await finish("Evaluating Requirements · Bounded");
   await expect(page.getByText(companyProgress)).toBeVisible();
   await expect(page.getByText("No documented company signal.")).toHaveCount(0);
   await finish(companyProgress);
-  await expect(page.getByText("Data flow · Skipped")).toBeVisible();
-  await expect(page.getByText("API · Unscored")).toBeVisible();
-  await page
-    .getByText("Architecture · 3 Meets bar", { exact: true })
-    .first()
-    .click();
-  await expect(page).toHaveURL(/#design-Architecture/);
+  await expect(page.getByText("Clarity of reasoning · 3 Meets bar")).toBeVisible();
   await page.getByLabel("Target level").selectOption("Staff");
-  await expect(page.getByText(/Evaluation is out of date/)).toBeVisible();
+  await expect(page.getByText("Overall · 3.0 / 4")).toHaveCount(0);
   await send("Evaluate full design");
   await expect(
-    page.getByRole("link", { name: "Architecture · 2 Needs detail" }),
+    page.getByText("Architecture / data flow · 2 Needs detail"),
   ).toBeVisible();
-  await click("Finish practice");
-  const saved = (await state()).sessions[0];
+  await click("Submit answer");
+  const saved = (await state()).sessions.find((s: { finished?: string }) => s.finished);
   expect(saved.evaluated).toBe(true);
   await page.getByText("Practice history (1)").click();
   await expect(page.getByText("Target level · Staff")).toBeVisible();
@@ -626,7 +620,7 @@ test("SD: consent, retry, scoped checks, stale evidence and level-specific score
     saved.design.reports.map(
       (r: { answer: { level: string } }) => r.answer.level,
     ),
-  ).toEqual(["Senior", "Senior", "Senior", "Senior", "Staff"]);
+  ).toEqual(["Staff"]);
   expect((await state()).practice).toBeFalsy();
 });
 test("QB-2: focus presets preserve edits, preview exclusions and version the brief", async ({
@@ -680,7 +674,7 @@ test("SD: Back from Settings keeps practice open after a section link", async ({
   await click("Practice question");
   const notes = page.getByLabel("Design notes");
   await notes.fill("Bound retries during failover.");
-  await page.getByRole("link", { name: "High-level design", exact: true }).click();
+  await page.getByRole("link", { name: "High-level architecture", exact: true }).click();
   await expect(page).toHaveURL(/#design-Architecture$/);
   const section = page.url();
   await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Settings" }).click();
@@ -688,4 +682,30 @@ test("SD: Back from Settings keeps practice open after a section link", async ({
   await page.goBack();
   await expect(page).toHaveURL(section);
   await expect(notes).toHaveValue("Bound retries during failover.");
+});
+
+test("the expanded design prompt stays reachable and title-only questions omit it", async ({ page }, info) => {
+  const { click } = await seed(page);
+  await page.evaluate(key => {
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    const questions = plan.companies[0].questions;
+    questions[0].detail = "Merchants register several endpoints.\n\nPlan for 1,000 events per second.\nRetry failures for 24 hours.\n\nExample: billing times out but shipping succeeds.";
+    questions.push({ ...questions[0], id: crypto.randomUUID(), text: "Design a notification platform", detail: "" });
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, key);
+  await page.reload();
+  await click("Design stable retries");
+  const description = page.getByText(/Merchants register/);
+  await expect(description).toBeVisible();
+  await expect(description).toHaveCSS("white-space", "pre-wrap");
+  await page.screenshot({ path: info.outputPath("detailed.png") });
+  await page.getByRole("link", { name: "Deep dives" }).click();
+  await expect(page.getByRole("button", { name: "Read prompt" })).toBeInViewport();
+  await click("Read prompt");
+  await expect(description).toBeFocused();
+  await expect(description).toBeInViewport();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await click("Back to questions");
+  await click("Design a notification platform");
+  await expect(page.getByText("Read prompt")).toHaveCount(0);
 });

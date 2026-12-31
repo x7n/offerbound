@@ -1,27 +1,45 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import type { Prompt } from "./interviews";
+import styles from "./Answer.module.css";
 
-export function PracticePrompt({ question, busy, unsaved, close }: {
+export function PracticePrompt({ question, busy, unsaved, close, children }: {
   question: Prompt;
   busy: boolean;
   unsaved: boolean;
   close: () => void;
+  children: ReactNode;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
+  const prompt = useRef<HTMLParagraphElement>(null);
+  const design = question.type === "System design";
+  const detail = !!question.detail.trim();
   useEffect(() => {
-    heading.current?.focus({ preventScroll: true });
-    heading.current?.parentElement?.scrollIntoView({ block: "start" });
+    const title = heading.current!;
+    const header = title.parentElement!.parentElement!;
+    title.focus({ preventScroll: true });
+    header.parentElement?.scrollIntoView({ block: "start" });
+    const observer = new ResizeObserver(() =>
+      header.parentElement?.style.setProperty("--offset", header.offsetHeight + 12 + "px"));
+    observer.observe(header);
+    return () => observer.disconnect();
   }, [question.id]);
   return (
     <>
-      <div className="actions spread">
+      <button onClick={close} disabled={busy}>
+        {unsaved ? "Discard local copy and return to questions" : "Back to questions"}
+      </button>
+      <div className={styles.heading + (design ? " " + styles.sticky : "")}>
         <span className="cap">{question.type} · Question v{question.version ?? 1}</span>
-        <button onClick={close} disabled={busy}>
-          {unsaved ? "Discard local copy and return to questions" : "Back to questions"}
-        </button>
+        <div className={styles.line}>
+          <h2 ref={heading} tabIndex={-1} className="response">{question.text}</h2>
+          {design && detail && <button onClick={() => {
+            prompt.current?.focus({ preventScroll: true });
+            prompt.current?.scrollIntoView();
+          }}>Read prompt</button>}
+        </div>
       </div>
-      <h2 ref={heading} tabIndex={-1} className="response">{question.text}</h2>
-      {question.detail && <p className="response">{question.detail}</p>}
+      {detail && <p ref={prompt} tabIndex={-1} className={styles.prompt}>{question.detail}</p>}
+      {children}
     </>
   );
 }

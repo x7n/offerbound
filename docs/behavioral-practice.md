@@ -35,12 +35,18 @@ Public changes belong in
   on an expected interview locks its role and compatible type. Other interviews
   allow any supported type. Leave round returns to standalone browsing.
 - PH-1. The session identity includes question type, company and question IDs,
-  and optional role and round IDs. Save the response locally while editing.
+  target level and optional role and round IDs. Start at the highest supported
+  level in the launch scope or choose a level if none is configured. Changing
+  the level resumes its draft or copies the current answer into a new one.
+  Save the response locally while editing.
   Reopen the original question snapshot after edits. Clearing the response
   removes the draft unless it retains a diagram, feedback requests or
   rewrite history.
-  Finish practice seals a nonblank response with the current round label.
-  A later attempt starts fresh.
+  Submit answer seals a nonblank response with the current round label.
+  Only an evaluation for the submitted revision enters history. Earlier
+  requests keep their usage receipts. Open History to score a saved version,
+  retry failed scoring after approving sharing, or restart from a submission.
+  Confirm before replacing a draft for that level.
 - PH-2. All completed sessions appear under the question. Only round launches
   also write a practice record for that exact role and interview in the same
   transaction. Drafts and standalone sessions add no round coverage. An
@@ -49,7 +55,8 @@ Public changes belong in
 
 ## Evaluation and editing
 
-- BP-1. Write directly, paste a story or browse the latest saved versions.
+- BP-1. Write Situation, Behavior and Impact, paste a story or browse the
+  latest saved versions.
   Only stories confirmed from saved versions include source IDs in local
   practice history. Pasted stories carry no resume identifiers.
   No resume is read automatically. Review the exact text and tested destination
@@ -57,11 +64,15 @@ Public changes belong in
   findings appear in order. Active cards use the shared orb and border beam,
   with readable progress even when animation is disabled.
 - RB-1 through RB-3. The [versioned rubric](../runbook.ts) selects an
-  engineering expectation by role title and level, falling back to a labeled
-  general baseline. After saving a private behavioral question, open Edit
+  level expectation with a general baseline available. After saving a private
+  behavioral question, open Edit
   question and expand Evaluation details to edit or clear the competency
-  and criteria. An empty selection uses all criteria. Category tags only
-  organize questions. Each finding gives an
+  and criteria. An empty selection uses all criteria. Mapped categories use
+  these checks and receive their own scores. Without tags, the checks
+  themselves are scored. The overall score averages the category scores,
+  using equal weights unless the question specifies weights for the level.
+  Below bar scores 1, insufficient evidence 2 and meets bar 3. Company
+  signals appear separately. Each finding gives an
   expectation, verbatim evidence when present, judgment, explanation and
   follow-up. Below bar requires contrary evidence. Missing evidence warrants
   Insufficient evidence. Core requests exclude company signals. Each documented

@@ -1,4 +1,4 @@
-import { design, focus } from "./design";
+import { design, focus, level } from "./design";
 import { receipt } from "./agents";
 import { judgment } from "./coaching";
 import { z } from "zod";
@@ -54,6 +54,8 @@ export const prompt = z.object({
   type: z.enum(formats),
   version: z.number().int().positive().optional(),
   focus: z.array(focus).optional(),
+  // Versioned runbook defaults are overridden only for the selected level.
+  weights: z.partialRecord(level, z.record(name, z.number().positive().max(100))).optional(),
   criteria: z.array(z.string()).optional(),
   categoryIds: z.array(category).optional(),
   companies: z.union([z.literal("all"), z.array(z.uuid()).min(1)]).optional(),
@@ -75,6 +77,7 @@ const attribution = {
     .optional(),
 };
 export const evaluation = z.object({
+  practiceLevel: level.optional(),
   ...attribution,
   id: z.uuid(),
   revision: z.number(),
@@ -86,6 +89,12 @@ export const evaluation = z.object({
   findings: z.array(finding),
 });
 export const session = z.object({
+  practiceLevel: level.optional(),
+  practiceRole: name.optional(),
+  parts: z.tuple([z.string(), z.string(), z.string()]).optional(),
+  receipts: z.array(receipt).optional(),
+  copiedRewrite: z.literal(true).optional(),
+  needsLevel: z.literal(true).optional(),
   id: z.uuid(),
   question: prompt,
   design: design.optional(),
