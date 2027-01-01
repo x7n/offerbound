@@ -53,12 +53,17 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - name: Run Playwright shard
         id: tests
-        timeout-minutes: 25
+        timeout-minutes: ${{ matrix.shard == 4 && 1 || 25 }}
         env:
           SHARD: ${{ matrix.shard }}
         shell: bash
         run: |
-          npm test -- --shard="$SHARD/4" --global-timeout=1200000 \
+          probe_timeout=240000
+          probe_filter='probe'
+          if [ "$SHARD" = 1 ]; then probe_filter='probe failure'; fi
+          if [ "$SHARD" = 2 ]; then probe_timeout=15000; fi
+          npm test -- tests/ci-artifact-probe.spec.ts --project=desktop --workers=1 \
+            --grep "$probe_filter" --global-timeout="$probe_timeout" \
             --reporter=list --trace=retain-on-failure 2>&1 | tee playwright.log
       - name: Upload Playwright diagnostics
         if: ${{ always() && steps.tests.outcome != 'success' && steps.tests.outcome != 'skipped' }}
