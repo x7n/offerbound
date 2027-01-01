@@ -42,13 +42,20 @@ must preserve the font license and respect reserved names. DOCX uses
 font references. The application shell uses system fonts.
 See the [SIL embedding guidance](https://openfontlicense.org/ofl-faq/).
 
-PDFKit 0.21.0 also ships Core 14 font metrics in converted JavaScript tables
-and a standard sRGB profile. The metrics describe fonts and contain no
-glyph outlines. The [Adobe metrics notice](../public/licenses/Adobe-Core14.txt)
-identifies the upstream conversion and preserves the metrics notices.
+PDFKit 0.21.0 is MIT-licensed, copyright 2014 Devon Govett. The build
+copies the installed package's license to `/licenses/PDFKit.txt`. PDFKit
+also ships Core 14 font metrics in converted JavaScript tables and a standard
+sRGB profile. The metrics describe fonts and contain no glyph outlines. The
+[Adobe metrics notice](../public/licenses/Adobe-Core14.txt) identifies the
+upstream conversion and preserves the metrics notices.
 The [ICC redistribution terms](https://www.color.org/faqs/) allow distribution
 of the unchanged sRGB profile, which retains its embedded 2015 International
 Color Consortium copyright.
+
+PDF.js 6.5.438 reads PDFs in a browser worker. The build serves the upstream
+Apache-2.0 license, the Mozilla Foundation copyright and upstream worker
+header, and the JBIG2, OpenJPEG and qcms decoder notices at
+`/licenses/PDF.js.txt`. Next.js bundles and minifies the reader and worker.
 
 ## Drawing fonts
 

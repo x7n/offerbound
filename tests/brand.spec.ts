@@ -10,6 +10,8 @@ test("production serves redistribution notices and omits removed assets", async 
     ["/licenses/Cascadia-Code.txt", "Microsoft Corporation"],
     ["/licenses/Comic-Shanns.txt", "Shannon Miwa"],
     ["/licenses/Adobe-Core14.txt", "Adobe Systems Incorporated"],
+    ["/licenses/PDFKit.txt", "Copyright (c) 2014 Devon Govett"],
+    ["/licenses/PDF.js.txt", "Copyright 2024 Mozilla Foundation"],
     ["/resume-fonts/NotoSans.txt", "The Noto Project Authors"],
     ["/resume-fonts/NotoSansSC.txt", "Adobe"],
   ]) {
