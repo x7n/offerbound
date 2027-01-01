@@ -868,19 +868,12 @@ test("the grouped default includes only connected agents and never sends on sele
   for (const name of ["Download backup", "Upload backup"])
     await expect(page.getByRole("button", { name })).toBeVisible();
   await expectControlEdge(page.getByLabel("Appearance"));
-  const logos = page.locator(".agent-mark");
-  await expect(logos).toHaveCount(12);
-  const monochrome = page.getByRole("button", {
-    name: /^(Grok|GitHub Copilot|OpenCode|OpenCode Go|Pi|Kimi Code|OpenRouter) · Not supported$/,
-  }).locator(".agent-mark");
-  await expect(monochrome).toHaveCount(7);
-  const light = await monochrome.first().evaluate((mark) => Number(getComputedStyle(mark).opacity));
-  for (const mark of await logos.all()) await expect(mark).toHaveCSS("opacity", "1");
-  await logos.evaluateAll((elements) => Promise.all(elements.map((element) => {
-    const image = new Image();
-    image.src = getComputedStyle(element).backgroundImage.slice(5, -2);
-    return image.decode();
-  })));
+  const marks = page.locator(".agent-chip .lucide-braces, .unsupported .lucide-braces");
+  await expect(marks).toHaveCount(14);
+  for (const mark of await marks.all()) {
+    await expect(mark).toBeVisible();
+    await expect(mark).toHaveAttribute("aria-hidden", "true");
+  }
   await page.screenshot({ path: info.outputPath("fresh.png"), fullPage: true });
   await page.getByRole("button", { name: "Connect Codex", exact: true }).press("Enter");
   await expect(picker).toHaveValue("");
@@ -923,15 +916,8 @@ test("the grouped default includes only connected agents and never sends on sele
   expect(selected).toMatchObject({ provider: "claude", engine: "claude-haiku-5-5" });
   await page.getByLabel("Appearance").selectOption("dark");
   await expectControlEdge(picker);
-  await expect(monochrome).toHaveCount(7);
-  for (const mark of await monochrome.all()) {
-    const opacity = await mark.evaluate((element) => Number(getComputedStyle(element).opacity));
-    expect(opacity).toBeGreaterThan(0);
-    expect(opacity).toBeLessThan(light);
-  }
-  const preserved = page.locator(".agent-chip .agent-mark, .unsupported .agent-mark:not(.mono)");
-  await expect(preserved).toHaveCount(5);
-  for (const mark of await preserved.all()) await expect(mark).toHaveCSS("opacity", "1");
+  await expect(marks).toHaveCount(14);
+  for (const mark of await marks.all()) await expect(mark).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({ path: info.outputPath("connected.png"), fullPage: true });
   await manageConnections(page);
