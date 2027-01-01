@@ -334,7 +334,7 @@ export function PracticeWorkspace({
     <button disabled={busy || unsaved || conflict} aria-current={history ? "page" : undefined}
       onClick={() => { setHistory(true); select(undefined); }}>History ({previous.length})</button>
   </nav>;
-  if (history && !selected) return <section className={styles.workspace}>
+  if (history && !selected) return <section className={"studio " + styles.workspace}>
     <PracticePrompt question={s.question} busy={false} unsaved={false} close={close}>{tabs(false)}</PracticePrompt>
     <div className={styles.sheet}>
       <h3>Submission history</h3>
@@ -759,7 +759,7 @@ function BehavioralPractice({
   const hint = s.practiceLevel && s.practiceLevel !== "General" ?
     levels[s.practiceLevel.toLowerCase() as keyof typeof levels] : s.practiceLevel ? "Explain your contribution and its effect." : "Choose a target level for tailored guidance.";
   const prompt = <PracticePrompt question={q} busy={busy} unsaved={unsaved} close={close}>{tabs(busy)}</PracticePrompt>;
-  if (history) return <section className={styles.workspace}>
+  if (history) return <section className={"studio " + styles.workspace}>
     {prompt}
     {history(busy)}
     {!s.evaluated && (!s.submittedTarget

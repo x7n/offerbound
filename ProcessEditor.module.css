@@ -4,7 +4,6 @@
   overflow-wrap: anywhere;
 }
 .editor h2 {
-  font-size: 1.1875rem;
   margin: 0;
 }
 .editor label {
@@ -51,7 +50,7 @@
 }
 .stage {
   border: 1px solid var(--line);
-  border-radius: 9px;
+  border-radius: var(--panel-radius);
   margin: 7px 0;
 }
 .head,
@@ -64,8 +63,8 @@
   padding: 4px 8px;
 }
 .head {
-  background: color-mix(in srgb, var(--accent-bg) 55%, var(--panel));
-  border-radius: 8px 8px 0 0;
+  background: var(--inset);
+  border-radius: 7px 7px 0 0;
 }
 .head small {
   margin: 0;
@@ -95,8 +94,8 @@
   font-size: 0.875rem;
 }
 .head input:not([type]) {
-  font-size: 1rem;
-  font-weight: 700;
+  font-size: .875rem;
+  font-weight: 600;
 }
 .stage input:read-write,
 .stage select:enabled {
@@ -128,7 +127,7 @@
 .editor .remove {
   margin-left: auto;
   background: transparent;
-  color: light-dark(#a12738, #d99baa);
+  color: light-dark(#a12738, #e2a3b1);
 }
 .editor .remove:enabled:is(:hover, :focus-visible) {
   color: light-dark(#a12738, #ffadbb);
@@ -178,7 +177,7 @@
 
 .toolbar:has(button) {
   position: sticky;
-  top: 0;
+  top: var(--toolbar-height);
   z-index: 1;
 }
 .toolbar {
