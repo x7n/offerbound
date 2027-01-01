@@ -765,3 +765,24 @@ test("a place in the same brackets as the dates becomes the location", () => {
     expect(matches.filter(row => row.label === "Unassigned"), header).toEqual([]);
   }
 });
+
+test("dates above a title do not hide the company and place below it", () => {
+  for (const [heading, dates, title, company, place, duty] of [
+    ["EXPERIENCE", "2019 - 2022", "Engineer", "Acme", "Portland, OR", "- Built tools."],
+    ["工作经历", "2019年3月 - 至今", "高级工程师", "星河科技有限公司", "上海", "- 主导重构。"],
+  ]) {
+    const text = [heading, dates, title, company, place, duty].join("\n");
+    const { fields, matches } = normalizeImport(text);
+    expect(fields.companies).toMatchObject([{ employer: company, roles: [{ title, location: place, stories: [{}] }] }]);
+    expect(reviewDocument({ text, matches }, fields).rows.filter(row => row.label === "Unassigned").map(row => row.text)).toEqual([dates]);
+    for (const [first, kept] of [["Pine | Developer | 2022 - 2024", ["Pine", "Developer", "2022 - 2024", 1]], ["云帆物流有限公司 | 技术经理 | 2022年3月 - 2024年2月", ["云帆物流有限公司", "技术经理", "2022年3月 - 2024年2月", 1]]] as const) {
+      const both = [heading, first, duty, dates, title, company, place, duty].join("\n");
+      const next = normalizeImport(both);
+      expect(roles(next.fields), both).toEqual([kept, [company, title, "", 1]]);
+      expect(reviewDocument({ text: both, matches: next.matches }, next.fields).rows.filter(row => row.label === "Unassigned").map(row => row.text)).toEqual([dates]);
+      const checks = sourceChecks({ text: both });
+      for (const { employer, roles } of next.fields.companies) for (const role of roles)
+        expect(checks.supports(role.stories[0], { employer, ...role }), both).toBe(true);
+    }
+  }
+});

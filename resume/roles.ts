@@ -283,7 +283,9 @@ export function titleIndex(lines: string[], start: number): number | undefined {
   const line = lines[start] ?? "";
   if (datesRow(line)) {
     const below = lines[start + 1] ?? "";
-    if (/^\s*#/.test(below) || metadataRow(below) || describe(lines, start + 1).dates) return;
+    const { dates, employer } = describe(lines, start + 1);
+    if (/^\s*#/.test(below) || metadataRow(below) || dates ||
+        (hasRole(below) && employer !== describe([below]).employer)) return;
     return titleIndex(lines, start + 1) ?? (hasRole(below) ? start + 1 : undefined);
   }
   const depth = line.trim().match(/^#{1,6}(?=\s)/)?.[0].length;
@@ -466,7 +468,7 @@ export function startsRole(lines: string[], start: number, index: number) {
   if (datesRow(line) || datesRow(lines[index + 1])) {
     const { count, dates } = describe(lines, start);
     const body = start + count;
-    if (datesRow(line)) return index >= body && !!dates && leadingDates(lines, index) &&
+    if (datesRow(line)) return index >= body && !!dates && (leadingDates(lines, index) || hasRole(lines[index + 1] ?? "")) &&
       !connects(clean(lines[index - 1]), clean(line));
     if (index + 1 < body) return false;
   }

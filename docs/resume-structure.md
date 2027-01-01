@@ -47,13 +47,16 @@ goes last. Backups include the field and accept records without it.
 English and Chinese section headings, dates and titles are recognized. Chinese
 rules are in `resume/chinese.ts` and apply only to lines with Chinese text.
 
-- Company, title, team, place and dates can share a line or use separate lines,
-  except in the orders under [Known limits](#known-limits). Dates can have
-  their own line above the company, between the company and the title, or below
-  both, with or without brackets. A place in the same brackets becomes the
-  location. One team line without a label or dates can sit between the company
-  and the title. Dates above a company stay in **Needs review** when the role
-  before them has none, because they may belong to that role.
+- Company, title, team, place and dates can share a line. On separate lines,
+  these orders are read in full:
+  - Company then title, with the dates above, between or below them.
+  - Title, company, then dates.
+  - A place below both the company and the title, in any of these orders.
+  - A team line without a label or dates, between a company and the title
+    below it.
+- Dates can be in brackets. A place in the same brackets becomes the location.
+  Dates above a company stay in **Needs review** when the role before them has
+  none, because they may belong to that role.
 - Dates can use words, numbers, `2019年3月` or `2019.03`, and end with
   `至今` or Present.
 - A tool list without final punctuation continues on the next line when that
@@ -146,14 +149,24 @@ the removal.
 - A team name can be saved as the employer when it shares its line with dates,
   follows a blank line, or opens a second team at the same company. The second
   team is not flagged for review. Check the employer after import.
-- Some heading orders lose fields. The heading lines stay in **Needs review**:
+- Other heading orders lose fields, and the lines that are not read stay in
+  **Needs review**. For example:
   - Dates before the company on one line, with the title below, such as
     `2019年3月 - 至今 星河科技有限公司` above `高级工程师`, leave the role
     without its company and dates.
   - `部门：` and then `职位：` lines below a company leave the role without its
     company and team, and without dates that sit above them. With `Team:` and
     `Title:`, the whole role goes to review.
-  - A team line below the title sends the whole role to review.
+  - A place between the company and the title, such as `Acme`, `Portland, OR`,
+    `Engineer`, leaves the role without its company and place, and without
+    dates that sit above the title.
+  - A place or team line above the company is not saved with the role. Dates
+    next to that line, above the company, are not saved either.
+  - Dates next to the title with the company below, such as `2019 - 2022`,
+    `Engineer`, `Acme`, send the whole role to review. With dates first and a
+    place below the company, only the dates are lost.
+  - A place or team line between the title and a company below it, or a team
+    line below the title, sends the whole role to review.
 - Personal details written as free text, without a recognized label or contact
   format, can still be sent. Check the sharing notice and the text first.
 - These words can also keep a line of ordinary work local, for example
