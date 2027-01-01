@@ -178,19 +178,19 @@ function optional(n: Section) {
 const groups: { title: string; members: Section[]; guidance: string }[] = [
   {
     title: "Requirements & scale", members: ["Requirements", "Capacity"],
-    guidance: "5 min · List the main user actions and measurable targets. Note what you’ll leave out.",
+    guidance: "State who the system serves, what they need and what a successful response looks like.",
   },
   {
     title: "Entities & interfaces", members: ["Core entities", "API"],
-    guidance: "2 min · Name the objects you store, their owners and relationships.",
+    guidance: "Show where each record is created and which interfaces can change it.",
   },
   {
     title: "High-level architecture", members: ["Architecture", "Data flow"],
-    guidance: "10-15 min · Draw the components and trace one request from start to finish.",
+    guidance: "Trace a request through the diagram. Mark where it can fail and what the caller sees.",
   },
   {
     title: "Deep dives", members: ["Deep dives"],
-    guidance: "10 min · Explain how you meet your toughest targets. Consider failures, bottlenecks and trade-offs.",
+    guidance: "Pick a constraint that could break the design. Explain your choice and how you would test it.",
   },
 ];
 function slug(n: Section) {
