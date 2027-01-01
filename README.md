@@ -850,8 +850,10 @@ request. Profile stays local. After extraction, open **Evaluation details**
 in **Structured** to check the model, runbook version and limits. Review the
 text and request count before choosing **Evaluate resume** to send it.
 Evaluation excludes Profile but sends eligible text from other sections as
-written, including email, phone or social details repeated there. The agent
-is instructed to ignore contact details and evaluate resume substance.
+written, including email, phone or social details repeated there. Text with a
+[recognized Chinese contact or identity label](docs/resume-structure.md#recognized-forms)
+stays local. The agent is instructed to ignore contact details and evaluate
+resume substance.
 The result opens with an **Overall assessment**, up to three **Fix first**
 priorities and passages **Worth keeping**. Section findings follow, then
 **Facts to confirm**. See [Resume evaluation](docs/resume-evaluation.md) for
@@ -970,9 +972,10 @@ remaining requests again. If the default changes or is retested, choose
    approve the wording. Export TXT or copy it into the original layout.
    Editing the role or story reopens approval and keeps prior exports.
 2. For an imported resume, choose **Extract stories** on the local server.
-   No excerpts are preselected. Suggestions use recognizable English headings
-   or job titles and evidence. Choose or paste an exact role excerpt with
-   dates or location as applicable, followed by narrative or bulleted work.
+   No excerpts are preselected. Suggestions use recognizable English or
+   Chinese headings or job titles and evidence. Choose or paste an exact role
+   excerpt with dates or location as applicable, followed by narrative or
+   bulleted work.
    Keep wrapped bullets and their quantities together. Leave contact
    details and URLs outside the excerpt. If the layout prevents
    selection, use **Add company** to enter stories manually.

@@ -55,8 +55,8 @@ rules are in `resume/chinese.ts` and apply only to lines with Chinese text.
   - A team line without a label or dates, between a company and the title
     below it.
 - Dates can be in brackets. A place in the same brackets becomes the location.
-  Dates above a company stay in **Needs review** when the role before them has
-  none, because they may belong to that role.
+  Dates above a company or title stay in **Needs review** when the role before
+  them has none, because they may belong to that role.
 - Dates can use words, numbers, `2019年3月` or `2019.03`, and end with
   `至今` or Present.
 - A tool list without final punctuation continues on the next line when that
@@ -72,8 +72,8 @@ rules are in `resume/chinese.ts` and apply only to lines with Chinese text.
 Name, contact and identity labels in Chinese follow the same privacy rule as
 English. A line with a recognized label is not sent to an agent. If it sits
 inside a role, a scan leaves out that whole role and it stays in the local
-draft. An evaluation leaves out only the story, summary or skill that holds
-the label.
+draft. An evaluation leaves out only the story, summary, skill, education
+entry or other section that holds the label.
 
 Two rules decide what counts as a Chinese label:
 
@@ -84,6 +84,8 @@ Two rules decide what counts as a Chinese label:
   an employer such as `飞书 | 2019.03-2022.05` can still be shared.
 
 Any short label that ends in one of these words before a colon is private too.
+Brackets or symbols around a label, such as `【微信】abc123` or `★ 联系人 王某`, do
+not change either rule.
 
 ## Leaving stories out
 
