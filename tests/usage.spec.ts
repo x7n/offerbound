@@ -212,6 +212,29 @@ test("Settings ranks known workflow spend and opens the selected day", async ({ 
   await expect(usage.getByText("No usage in this date range")).toBeVisible();
 });
 
+test("mobile chart keeps the focused tooltip when the pointer crosses another day", async ({ page }, info) => {
+  test.skip(info.project.name !== "mobile", "Requires a touch viewport");
+  const usage = await open(page, partial);
+  const peak = usage.getByRole("button", { name: "Dec 20, 2026 · $0.21" });
+  const other = usage.getByRole("button", { name: "Dec 16, 2026 · $0.00" });
+  const tooltip = usage.getByRole("tooltip");
+
+  await other.dispatchEvent("pointerover", { pointerType: "touch", bubbles: true });
+  await expect(tooltip).toBeHidden();
+  await peak.focus();
+  await expect(tooltip).toHaveText("Dec 20, 2026 · $0.21");
+  // Scrolling the focused day into view can move a different bar under a stationary mouse.
+  await other.dispatchEvent("pointerover", { pointerType: "mouse", bubbles: true });
+  await expect(peak).toBeFocused();
+  await expect(tooltip).toHaveText("Dec 20, 2026 · $0.21");
+
+  await other.tap();
+  await expect(other).toHaveAttribute("aria-pressed", "true");
+  await expect(usage.getByRole("row", { name: /Dec 16, 2026/ })).toBeFocused();
+  await expect(tooltip).toBeHidden();
+  await expect(usage.getByLabel("Date range")).toHaveValue("month");
+});
+
 test("dense workflow ranks fit Settings in Light and Dark", async ({ page }, info) => {
   const dense = Array.from({ length: 36 }, (_, index) => row(
     `2026-12-${String(1 + index % 31).padStart(2, "0")}`,

@@ -155,6 +155,11 @@ function DailySpend({ days }: { days: UsageReport["days"] }) {
     setTip({ label, x: bar.left + bar.width / 2 - plot.left });
   }
 
+  function dayHasFocus() {
+    const focused = document.activeElement;
+    return focused instanceof HTMLButtonElement && !!chart.current?.contains(focused);
+  }
+
   function focusDate(day: string) {
     setTabDay(day);
     buttons.current.get(day)?.focus();
@@ -189,13 +194,11 @@ function DailySpend({ days }: { days: UsageReport["days"] }) {
           return <button key={day} type="button" aria-label={label} aria-pressed={selected === day}
             aria-controls="usage-daily-values" tabIndex={tabStop === day ? 0 : -1}
             ref={node => { if (node) buttons.current.set(day, node); else buttons.current.delete(day); }}
-            onPointerEnter={e => { if (e.pointerType !== "touch") showTip(e.currentTarget, label); }}
+            onPointerEnter={e => {
+              if (e.pointerType !== "touch" && !dayHasFocus()) showTip(e.currentTarget, label);
+            }}
             onPointerLeave={e => {
-              if (e.pointerType === "touch") return;
-              const focused = document.activeElement;
-              if (focused instanceof HTMLButtonElement && chart.current?.contains(focused)) {
-                showTip(focused, focused.getAttribute("aria-label") ?? "");
-              } else setTip(undefined);
+              if (e.pointerType !== "touch" && !dayHasFocus()) setTip(undefined);
             }}
             onFocus={e => showTip(e.currentTarget, label)} onBlur={() => setTip(undefined)}
             onKeyDown={e => move(e, index)} onClick={() => activate(day)}>
