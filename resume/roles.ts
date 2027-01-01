@@ -21,10 +21,17 @@ const period = new RegExp(
   String.raw`(?<![a-z0-9])(${endpoint})\s*(?:[-–\u2014~～]{1,2}|to|至|到)\s*(${ongoing.join("|")}|${endpoint})(?![a-z0-9])`,
   "i",
 );
-// Brackets that hold only the dates go with them and separate two fields.
-const bracketedPeriod = new RegExp(String.raw`[（(【[]\s*${period.source}\s*[)）】\]]`, "i");
-function withoutPeriod(line: string) {
-  return bracketedPeriod.test(line) ? line.replace(bracketedPeriod, "\t") : line.replace(period, "");
+// Dates leave with their brackets. A place beside them becomes its own field,
+// and any other text keeps the brackets.
+const bracketedPeriod = new RegExp(
+  String.raw`([（(【[])([^（()）【】[\]\n]*?)${period.source}([^（()）【】[\]\n]*)([)）】\]])`, "i");
+const edgeSeparators = /^[\s,，、;；|｜·•/\p{Pd}]+|[\s,，、;；|｜·•/\p{Pd}]+$/gu;
+function withoutPeriod(line: string): string {
+  const match = line.match(bracketedPeriod);
+  if (!match) return line.replace(period, "");
+  const [whole, open, before, , , after, close] = match;
+  const rest = [before, after].map(text => text.replace(edgeSeparators, "")).filter(Boolean).join(", ");
+  return line.replace(whole, () => metadataOnly(rest) ? "\t" + rest + "\t" : open + rest + close);
 }
 const phoneCandidate = /\+?\d(?:[ ().+-]*\d){9,}/g;
 export function phoneText(line: string) {
@@ -247,7 +254,8 @@ function employerCandidate(value: string) {
 // Dates that come first describe the row above instead.
 function datedEmployer(line: string) {
   const value = clean(line);
-  if (bullet.test(line) || knownHeading(line) || value.replace(/^[（(【[]\s*/, "").search(period) < 1) return;
+  if (bullet.test(line) || knownHeading(line) || !period.test(value) ||
+      /^(?:[（(【[][^）)】\]]*)?$/.test(value.slice(0, value.search(period)))) return;
   const names = parts(withoutPeriod(value)).map(part => part.replace(/[,，]$/, "").trim())
     .filter(part => part && !metadataOnly(part));
   if (names.length === 1 && employerCandidate(names[0]) && !hasRole(line)) return names[0];
@@ -262,6 +270,14 @@ function datesRow(line = "") {
   return period.test(line) && !bullet.test(line) && metadataOnly(line) && !hasRole(line);
 }
 
+function teamRow(line = "") {
+  return !/^\s*#/.test(line) && teamName(clean(line)) && !hasRole(line);
+}
+
+function nameRow(line = "") {
+  return employerCandidate(clean(line)) && !hasRole(line) && !metadata(line) && !knownHeading(line);
+}
+
 // The title row of a heading that opens with a company, or with dates above it.
 export function titleIndex(lines: string[], start: number): number | undefined {
   const line = lines[start] ?? "";
@@ -273,12 +289,20 @@ export function titleIndex(lines: string[], start: number): number | undefined {
   const depth = line.trim().match(/^#{1,6}(?=\s)/)?.[0].length;
   let index = start + 1;
   if (depth) while (lines[index]?.trim() === "") index++;
-  // Dates between the company and the title, unless the title has its own.
-  const between = datesRow(lines[index]);
-  if (between) index++;
+  // A team below a name is never the employer.
+  if (teamRow(line) && nameRow(lines[datesRow(lines[start - 1]) ? start - 2 : start - 1])) return;
+  // One dates row and one team row can sit between the company and the title,
+  // unless the title has its own dates.
+  const top = index;
+  let between = false, team = teamRow(line);
+  for (;; index++) {
+    if (!between && datesRow(lines[index])) between = true;
+    else if (!team && teamRow(lines[index])) team = true;
+    else break;
+  }
   const next = lines[index] ?? "";
   const child = next.trim().match(/^#{1,6}(?=\s)/)?.[0].length;
-  if (index > start + (between ? 2 : 1) && !child) return;
+  if (top > start + 1 && !child) return;
   // Only bridge a team heading inside a strictly nested company > team > title.
   if (depth && depth > 1 && child && child > depth && teamName(clean(next)) &&
       employerCandidate(clean(line)) && !hasRole(line) && !knownHeading(line) &&
@@ -288,7 +312,7 @@ export function titleIndex(lines: string[], start: number): number | undefined {
     (!child || (depth !== undefined && child > depth)) &&
     (!between || !period.test(next) && !datesRow(lines[index + 1])) &&
     (datedEmployer(line) ? !between && !period.test(next) :
-      employerCandidate(clean(line)) && !hasRole(line) && !metadata(line)) &&
+      nameRow(line)) &&
     hasRole(next) &&
     parts(withoutPeriod(next)).every(
       (part) => title.test(titleValue(part)) || metadataOnly(part) || teamName(part),
@@ -476,17 +500,20 @@ export function startsRole(lines: string[], start: number, index: number) {
   return true;
 }
 
-// A line under a role detail that reads as another job, known or not.
-export function startsJob(lines: string[], index: number) {
+// Only a plain list continues a tool list, and only an open phrase continues a
+// role description. Work statements and other jobs stay apart.
+export function continuesDetail(lines: string[], index: number, list: boolean) {
   const value = clean(lines[index]);
-  const name = isName(value) && !value.includes(",");
-  if (hasRole(value) || titleIndex(lines, index) !== undefined || period.test(value) || /[|｜]/.test(value) ||
-      (name && companySuffix.test(value))) return true;
-  const previous = lines[index - 1];
-  if (/[、，,]\s*$/.test(previous) || zh.openPhrase(previous) || /^\p{Ll}/u.test(value)) return false;
+  const fields = value.split(/[、，,；;]/).map(field => field.trim()).filter(Boolean);
+  if (period.test(value) || /[|｜]/.test(value) || titleIndex(lines, index) !== undefined || isAction(value) ||
+      fields.some(field => hasRole(field) || (!/^\p{Ll}/u.test(field) && fieldHeading(field)) ||
+        (!zh.present.test(field) && companySuffix.test(field)))) return false;
+  if (list) return !narrative(value) && !/\p{Nd}\s*[%％]/u.test(value) && !fields.some(isAction) &&
+    (fields.length > 1 || /[、，,]\s*$/.test(lines[index - 1]));
+  if (/^\p{Ll}/u.test(value)) return true;
   const next = lines[index + 1] ?? "";
-  return fieldHeading(value) || (name && !zh.prose(value) && value.length <= (zh.present.test(value) ? 20 : 40) &&
-    !!next.trim() && !bullet.test(next) && !sectionBoundary(next));
+  const name = isName(value) && value.length <= 20 && !!next.trim() && !bullet.test(next) && !sectionBoundary(next);
+  return !/\p{Nd}|^\p{Lu}/u.test(value) && !name;
 }
 
 export function legacySafe(line: string) {

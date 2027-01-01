@@ -1,4 +1,4 @@
-import { narrative, dateRange, knownHeading, profileKeys, linkLabels, localRoleHeading, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole, belowBullet, belowBulletArea, leadingDates, strayDates, startsJob } from "./roles.ts";
+import { narrative, dateRange, knownHeading, profileKeys, linkLabels, localRoleHeading, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole, belowBullet, belowBulletArea, leadingDates, strayDates, continuesDetail } from "./roles.ts";
 import { dutyLabel, isPersonName, heading as chineseHeading, finished, isPlace, labelKey, roleSummaryLabel, sectionKind, spacedProfile, toolLabel } from "./chinese.ts";
 import { z } from "zod";
 
@@ -382,14 +382,14 @@ export function roleDetail(row: string) {
   return { field: /^role summary$/i.test(match[1]) ? "summary" : "skills", value: match[2].trim() };
 }
 
-// A detail without final punctuation runs on to the next unmarked line.
+// A detail without final punctuation can run on to the next unmarked line.
 function detailEnd(lines: string[], start: number, eligible?: (row: string) => boolean) {
   let end = start + 1;
-  if (!roleDetail(lines[start])) return end;
-  const indent = lines[start].search(/\S/);
+  const detail = roleDetail(lines[start]);
+  if (!detail) return end;
   while (lines[end]?.trim() && !finished.test(lines[end - 1]) && !bullet.test(lines[end]) &&
       !knownHeading(lines[end]) && !markdownHeading(lines[end]) && !listContext(lines[end]) && !roleDetail(lines[end]) &&
-      (lines[end].search(/\S/) <= indent || /[、，,]\s*$/.test(lines[end - 1])) && !startsJob(lines, end) && (!eligible || eligible(lines[end]))) end++;
+      continuesDetail(lines, end, detail.field === "skills") && (!eligible || eligible(lines[end]))) end++;
   return end;
 }
 
@@ -424,7 +424,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
       continue;
     }
     if (context === "job") break;
-    if (!context && i === end && belowBullet(lines, start, i) === "wrap") {
+    if (!context && i === end && (tools || body.at(-1) === lines[i - 1]) && belowBullet(lines, start, i) === "wrap") {
       if (!tools) body.push(row);
       end = i + 1;
       continue;

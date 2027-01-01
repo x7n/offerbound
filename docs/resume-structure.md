@@ -49,14 +49,17 @@ rules are in `resume/chinese.ts` and apply only to lines with Chinese text.
 
 - Company, title, team, place and dates can share a line or use separate lines.
   Dates can sit above the company, between the company and the title, or below
-  both, with or without brackets. Dates above a company stay in **Needs review**
-  when the role before them has none, because they may belong to that role.
+  both, with or without brackets. A place in the same brackets becomes the
+  location. One team line can sit between the company and the title. Dates
+  above a company stay in **Needs review** when the role before them has none,
+  because they may belong to that role.
 - Dates can use words, numbers, `2019年3月` or `2019.03`, and end with
   `至今` or Present.
-- A tool list or role description without final punctuation continues on the
-  next line, unless that line is a bullet, a section or a job heading. An
-  indented line continues it only after a comma. Several descriptions in one
-  role are all kept.
+- A tool list without final punctuation continues on the next line when that
+  line is also a list, or when the list ends in a comma. A role description
+  continues only into an open phrase without numbers. Recognized work
+  statements and job headings are not joined and stay in **Needs review**.
+  Several descriptions in one role are all kept.
 - Bullets can use symbols, `1.`, `1、` or `（1）`. Lists made in Word are read
   from the document's list formatting.
 - Labels such as `工作职责：` or Key achievements are context, not bullets.
@@ -132,8 +135,9 @@ the removal.
   such as `和` or `，`, or that it is indented under.
 - An undated title such as `Head of Product` directly below an English bullet
   without final punctuation reads as the rest of that bullet.
-- A line that is only a name, directly below a tool list or role description
-  without final punctuation, joins it.
+- Below a role description without final punctuation, a Chinese line that is
+  only a name joins it. Below a tool list, a heading written with a comma joins
+  it when neither field looks like a company or a title.
 - Personal details written as free text, without a recognized label or contact
   format, can still be sent. Check the sharing notice and the text first.
 - These words can also keep a line of ordinary work local, for example

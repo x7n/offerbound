@@ -702,3 +702,66 @@ test("a wrapped tool list or role description keeps its role", () => {
   expect(roles(fields)).toHaveLength(1);
   expect(fields.template.education).toBe("示例大学");
 });
+
+test("work lines and other jobs never join a tool list or role description", () => {
+  const zh = "工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n", en = "EXPERIENCE\nAcme | Engineer | 2019 - 2022\n";
+  for (const [head, detail, lines, after] of [
+    [en, "Tools: Go, Java", "Reduced latency by 40%.", "- Built tools."],
+    [en, "- Built tools.\nTools: Go, Java", "Reduced latency by 40%.", ""],
+    [en, "- Built tools.\nTools: Go, Java,", "Latency fell 40%, errors fell 10%", ""],
+    [en, "Role summary: Owned the gateway", "Reduced latency by 40%.", "- Built tools."],
+    [en, "Role summary: Owned the gateway", "Latency fell by 40%.", "- Built tools."],
+    [en, "- Built tools.\nTools: Go, Java", "Pine, Principal Engineer", "- Led teams."],
+    [zh, "技术栈：Java、Kafka", "主导网关重构\n负责发布平台", "- 设计产品"],
+    [zh, "技术栈：Java、Kafka", "主导网关重构，延迟下降 40%。", "- 设计产品"],
+    [zh, "技术栈：Java、Kafka", "字节跳动，首席布道师", "- 其他工作"],
+    [zh, "- 设计产品\n技术栈：Java、Kafka、", "字节跳动，首席布道师", "- 其他工作"],
+    [zh, "- 设计产品\n技术栈：Java、Kafka", "主导网关重构\n负责发布平台", ""],
+    [zh, "- 设计产品\n技术栈：Java、Kafka\nRedis、MySQL", "统一发布平台", "- 其他工作"],
+    [zh, "公司简介：支付平台", "主导网关重构，延迟下降 40%。", "- 设计产品"],
+    [zh, "公司简介：支付平台", "延迟下降 40%。", "- 设计产品"],
+    [zh, "公司简介：支付平台", "字节跳动，首席布道师", "- 其他工作"],
+    [zh, "公司简介：支付平台", "腾云动力\n首席布道师", "- 其他工作"],
+  ]) {
+    const text = [head + detail, lines, after].filter(Boolean).join("\n");
+    const { fields, matches } = normalizeImport(text);
+    const saved = JSON.stringify(fields.companies.flatMap(c => c.roles.map(({ skills, summary, stories }) => [skills, summary, stories])));
+    for (const line of lines.split("\n")) for (const field of line.split(/[，,]/)) expect(saved, text).not.toContain(field.trim());
+    const review = reviewDocument({ text, matches }, fields).rows.filter(row => row.label === "Unassigned").map(row => row.text);
+    expect(review, text).toEqual(expect.arrayContaining(lines.split("\n")));
+    if (after === "- 其他工作") expect(saved, text).not.toContain("其他工作");
+  }
+});
+
+test("a team line between company and title is the team, never the employer", () => {
+  for (const [heading, company, team, title, dates, duty] of [
+    ["工作经历", "星河科技有限公司", "支付平台部", "高级工程师", "2019年3月 - 至今", "- 主导重构。"],
+    ["EXPERIENCE", "Acme", "Payments Team", "Engineer", "2019 - 2022", "- Built tools."],
+  ]) {
+    for (const rows of [[company, team, title, dates], [dates, company, team, title], [company, dates, team, title], [company, team, dates, title]]) {
+      const text = [heading, ...rows, duty].join("\n");
+      const { fields, matches } = normalizeImport(text);
+      expect(fields.companies, text).toMatchObject([{ employer: company, roles: [{ title, team, dates, stories: [{}] }] }]);
+      expect(matches.filter(row => row.label === "Unassigned"), text).toEqual([]);
+      expect(prepare(text, destination).approval?.input.task.experience, text).toEqual([[...rows, duty].join("\n")]);
+    }
+    const tenure = normalizeImport([heading, company, "2015 - 2023", team, title, dates, duty].join("\n")).fields;
+    expect(tenure.companies.map(c => c.employer)).toEqual([""]);
+  }
+});
+
+test("a place in the same brackets as the dates becomes the location", () => {
+  for (const [header, employer, title, location, dates] of [
+    ["Acme (Remote, 2019 - 2022)\nEngineer", "Acme", "Engineer", "Remote", "2019 - 2022"],
+    ["Acme (2019 - 2022, Remote)\nEngineer", "Acme", "Engineer", "Remote", "2019 - 2022"],
+    ["Acme\nEngineer (Remote, 2019 - 2022)", "Acme", "Engineer", "Remote", "2019 - 2022"],
+    ["Acme\nEngineer (Contract, 2019 - 2022)", "Acme", "Engineer (Contract)", "", "2019 - 2022"],
+    ["星河科技有限公司（上海，2019.03-至今）\n高级工程师", "星河科技有限公司", "高级工程师", "上海", "2019.03-至今"],
+    ["星河科技有限公司 高级工程师（2019.03-至今，上海）", "星河科技有限公司", "高级工程师", "上海", "2019.03-至今"],
+    ["星河科技有限公司\n高级工程师\n（上海，2019.03-至今）", "星河科技有限公司", "高级工程师", "上海", "2019.03-至今"],
+  ]) {
+    const { fields, matches } = normalizeImport((/^[A-Z]/.test(header) ? "EXPERIENCE\n" : "工作经历\n") + header + "\n- 主导重构。");
+    expect(fields.companies, header).toMatchObject([{ employer, roles: [{ title, location, dates }] }]);
+    expect(matches.filter(row => row.label === "Unassigned"), header).toEqual([]);
+  }
+});
