@@ -14,7 +14,10 @@ test("catalog validates stable versions, dependencies, provenance and optional c
   for (const change of [
     { ...question, id: "Bad ID" },
     { ...question, source: { ...question.source, category: "" } },
+    { ...question, source: { ...question.source, url: "invalid URL" } },
     { ...question, source: { ...question.source, url: "file:///question" } },
+    { ...question, source: { ...question.source, url: "https://127.0.0.1/question" } },
+    { ...question, source: { ...question.source, url: "https://localhost/question" } },
     { ...question, format: { ...question.format, version: 99 } },
     { ...question, version: 2, practiceId: crypto.randomUUID() },
   ]) {
@@ -26,6 +29,12 @@ test("catalog validates stable versions, dependencies, provenance and optional c
   expect(existsSync("public/logos/google.svg")).toBe(true);
   expect(catalog.safeParse({ ...bundledCatalog, companies: [{ ...company, logo: "google" }] }).success).toBe(true);
   expect(catalog.safeParse({ ...bundledCatalog, companies: [{ ...company, logo: "https://example.com/logo.svg" }] }).success).toBe(false);
+  const [process] = bundledCatalog.processes;
+  const duplicate = { ...process, id: "duplicate-process", role: process.role.toUpperCase() };
+  const ambiguous = { ...process, levelMappings: { Senior: "senior", senior: "staff" } };
+  for (const processes of [[process, duplicate], [duplicate, process], [ambiguous]]) {
+    expect(catalog.safeParse({ ...bundledCatalog, processes }).success).toBe(false);
+  }
   const [format] = bundledCatalog.formats;
   expect(catalog.safeParse({ ...bundledCatalog, formats: [{ ...format, type: { ...format.type, version: 2 } }] }).success).toBe(false);
 });
@@ -35,6 +44,9 @@ test("rubrics use attempt context and retained versions keep their original crit
   expect(older.general).toBe(true);
   const context = { company: "Tidepool", role: "Machine Learning Engineer", level: "Senior" };
   expect(resolve(bundledCatalog, question, context)?.rubric.id).toBe("tidepool-senior-forecast");
+  const [process] = bundledCatalog.processes;
+  const custom = catalog.parse({ ...bundledCatalog, processes: [{ ...process, levelMappings: { "Level Five": "senior" } }] });
+  expect(resolve(custom, question, { ...context, level: "level five" })?.rubric.id).toBe("tidepool-senior-forecast");
   expect(resolve(bundledCatalog, question, { ...context, company: "Other" })?.general).toBe(true);
   expect(resolve(bundledCatalog, { ...question, companies: bundledCatalog.companies })).toBeUndefined();
   const newer = catalog.parse({
@@ -112,7 +124,16 @@ test("Machine Learning Design saves, reopens and evaluates the ordered format", 
   const state = () => page.evaluate((): Plan => JSON.parse(localStorage.getItem("offerbound.plan.v2")!));
   const draft = (await state()).sessions![0];
   expect(draft.catalogResponses?.diagram).toContain('"type":"rectangle"');
+  const [rectangle] = JSON.parse(String(draft.catalogResponses?.diagram)).elements;
+  const busyDiagram = JSON.stringify({ elements: Array.from({ length: 40 }, (_, index) => ({
+    ...rectangle, id: "rectangle-" + index, x: rectangle.x + index * 50,
+  })) });
+  const mapped = mapResponses(draft.question.catalog!, { ...draft.catalogResponses, diagram: busyDiagram });
+  expect(mapped.answer).toContain("rectangle-39");
+  expect(mapped.answer.length).toBeLessThan(8000);
   await page.getByRole("button", { name: "Back to questions", exact: true }).click();
+  await expect(page.getByRole("button", { name: "Resume " + title, exact: true })).toHaveCount(1);
+  await expect(page.getByText("Other drafts (1)", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Resume " + title, exact: true }).click();
   await page.reload();
   await expect(canvas).toBeVisible();
@@ -141,4 +162,10 @@ test("Machine Learning Design saves, reopens and evaluates the ordered format", 
   const diagram = JSON.parse(String(editedBackup.sessions![0].catalogResponses?.diagram));
   editedBackup.sessions![0].catalogResponses!.diagram = JSON.stringify({ ...diagram, appState: {} });
   expect(() => inspect(editedBackup)).toThrow(/Choose a complete export with its original versions/);
+  const wrongFormat = project(saved, { drafts: [], versions: [] }).data;
+  wrongFormat.sessions![0].question.catalog!.format.version++;
+  expect(() => inspect(wrongFormat)).toThrow(/Invalid or unknown records/);
+  const wrongRubric = project(saved, { drafts: [], versions: [] }).data;
+  wrongRubric.sessions![0].question.catalog!.rubric = bundledCatalog.rubrics[1];
+  expect(() => inspect(wrongRubric)).toThrow(/Invalid or unknown records/);
 });

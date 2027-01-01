@@ -13,7 +13,8 @@ The app bundles [version 1](../catalog/bundle.json), validated by the
 - Bundle entities include companies, shared role families, question types,
   formats, questions, rubrics, and role-specific interview processes.
 - Each record identifies the source category, a public HTTP or HTTPS reference,
-  and attribution. An example answer is optional.
+  and attribution. Reference URLs use a public domain name. An example answer
+  is optional.
 - A company can have aliases. Its optional logo key must name an approved
   bundled mark. Without a mark, the company tile shows initials.
 - Keep published versions immutable. Bump a record's version for changes
@@ -32,8 +33,10 @@ Formats render steps and sections in JSON order. Inputs have stable IDs and
 support short text, long text, one or multiple choices, and Excalidraw.
 An optional section can be skipped. Once started, its required inputs apply.
 Evaluation and submission require all applicable inputs. The evaluation
-request includes labeled responses, choice labels and the existing allowlisted
-diagram evidence. Editable scenes and their editor metadata stay local.
+request includes labeled responses, choice labels and compact allowlisted
+geometry, text, and relationships. The practice view shows when the mapped
+response exceeds the evaluation limit. Editable scenes and editor metadata
+stay local.
 
 One rubric applies. Resolve matching scopes in company, question, role-family
 and shared-level order, then take the latest matching rubric version.

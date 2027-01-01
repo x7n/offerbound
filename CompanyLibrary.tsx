@@ -495,7 +495,8 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
     (!role || s.role === role) &&
     (!type || type === (s.question.catalog?.type.name ?? s.question.type)) &&
     inCategory(s.question) && inSearch(s.question) && (!companyWide || !s.question.roles.length) &&
-    !visible.some(({ question }) => matchesDraft(s, scope(question))));
+    !visible.some(({ question }) => matchesDraft(s, scope(question))) &&
+    !shownCatalog.some(question => matchesDraft(s, scope(question))));
   function bankIndex(plan: Workspace["plan"], id: string, query: BankQuery) {
     const view = questionView(plan, plan.companies.find(c => c.id === query.company), { query, pathname });
     return view.visible.filter(entry => inSearch(entry.question, entry.owner) || !query.q)

@@ -13,6 +13,7 @@ import { z } from "zod";
 import { failedResult, profileLabel, usage, type Receipt } from "./agents";
 import {
   coaching,
+  answerLimit,
   evidenceLimit,
   judgment,
   proposal as rewriteOrder,
@@ -543,6 +544,7 @@ function BehavioralPractice({
   const catalog = q.catalog;
   const mapped = catalog && mapResponses(catalog, s.catalogResponses ?? {});
   const incomplete = !!mapped?.missing.length;
+  const tooLong = !!catalog && s.answer.length > answerLimit;
   const selectedRubric = catalog?.rubric.version ?? rubricVersion;
   const checks: Check[] = catalog ? [...catalog.rubric.criteria] : anchors(q, role, s.practiceLevel);
   const coreCount = checks.length;
@@ -839,6 +841,7 @@ function BehavioralPractice({
             {tasks.map((t, i) => <p className="response" key={i}>{t.expectation}</p>)}
           </details>
         </div>}
+        {tooLong && <p role="status">The mapped response has {s.answer.length.toLocaleString()} characters. Shorten your answers or simplify the diagram to fit the {answerLimit.toLocaleString()}-character evaluation limit.</p>}
         {incomplete && <p>Complete required inputs: {mapped?.missing.join(", ")}.</p>}
         <div className="actions">
           {/* The first click authorizes one run. Ignore the rest of a double click,
@@ -919,7 +922,7 @@ function BehavioralPractice({
             </>
           )}
           {current && !busy && <Scores result={current} question={q} />}
-          {agent && !canSend && s.answer.trim() && !chosen && (
+          {agent && !canSend && !tooLong && s.answer.trim() && !chosen && (
             <p>
               Use up to 8,000 response characters, 6,000 prompt and detail
               characters and 3,000 per expectation.

@@ -18,6 +18,19 @@ export function catalogPrompts(company?: { name: string }, role?: { title: strin
   });
 }
 
+// Reuse the visibility and data allowlist from System Design. Keep geometry,
+// text, and relationships without repeating default style metadata.
+function compactDiagram(value: string) {
+  const { id, type, x, y, width, height, angle, text, name, frameId, container, points,
+    startArrowhead, endArrowhead, from, to } = JSON.parse(value);
+  const round = (n: number) => Math.round(n * 10) / 10;
+  return JSON.stringify({
+    id, type, bounds: [x, y, width, height].map(round), angle: angle ? round(angle) : undefined,
+    text, name, frameId: frameId ?? undefined, container: container ?? undefined,
+    points: points?.map((point: number[]) => point.map(round)), startArrowhead, endArrowhead, from, to,
+  });
+}
+
 export function mapResponses(snapshot: Snapshot, responses: Responses) {
   const values: string[] = [];
   const missing: string[] = [];
@@ -31,7 +44,7 @@ export function mapResponses(snapshot: Snapshot, responses: Responses) {
           if (typeof raw === "string" && raw) {
             try {
               content = evidence({ fields: {}, scene: raw, level: "General", diagramRevision: 0 }, "Architecture")
-                .map(item => item.value).join("\n");
+                .map(item => compactDiagram(item.value)).join("\n");
             } catch {
               // Invalid scenes supply no diagram evidence.
             }

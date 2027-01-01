@@ -3,7 +3,7 @@ import { designTask, designInstructions, validateDesign } from "./design.ts";
 import { z } from "zod";
 import { provider, providers } from "./agents.ts";
 
-const answerLimit = 8000;
+export const answerLimit = 8000;
 const textLimit = 3000;
 const separator = "\n\n";
 export function evidenceLimit(answer: string) {

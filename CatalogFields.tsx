@@ -1,5 +1,5 @@
 import dynamic from "next/dynamic";
-import { useId } from "react";
+import { useId, useState } from "react";
 import type { Snapshot } from "./catalog/contract";
 import type { Responses } from "./catalog/practice";
 import { scene } from "./catalog/scene";
@@ -9,13 +9,41 @@ const Drawing = dynamic(() => import("./Drawing"), {
   loading: () => <p role="status">Opening Excalidraw…</p>,
 });
 
+function CatalogDiagram({ label, saved, locked, update }: {
+  label: string; saved: string; locked: boolean; update: (value: string) => void;
+}) {
+  const id = useId();
+  const [rejected, setRejected] = useState(false);
+  const [reset, setReset] = useState(0);
+  return <div>
+    <p id={id}>{label}</p>
+    <div className="drawing" role="region" aria-labelledby={id}>
+      <Drawing key={reset} scene={saved} locked={locked} change={raw => {
+        const parsed = scene.safeParse(raw);
+        if (!parsed.success) {
+          setRejected(true);
+          return;
+        }
+        setRejected(false);
+        update(parsed.data);
+      }} />
+    </div>
+    {rejected && <div>
+      <p role="alert">This diagram change could not be saved. Remove unsupported content or restore the saved diagram.</p>
+      <button type="button" disabled={locked} onClick={() => {
+        setReset(value => value + 1);
+        setRejected(false);
+      }}>Restore saved diagram</button>
+    </div>}
+  </div>;
+}
+
 export function CatalogFields({ catalog, responses, locked, update }: {
   catalog: Snapshot;
   responses: Responses;
   locked: boolean;
   update: (responses: Responses) => void;
 }) {
-  const id = useId();
   return <div className="design">
     {catalog.format.steps.map(step => <section key={step.id} className="section">
       <h4>{step.title}</h4>
@@ -26,15 +54,8 @@ export function CatalogFields({ catalog, responses, locked, update }: {
           const value = responses[field.id];
           const scalar = typeof value === "string" ? value : "";
           const change = (value: string | string[]) => update({ ...responses, [field.id]: value });
-          if (field.kind === "excalidraw") return <div key={field.id}>
-            <p id={id + field.id}>{name}</p>
-            <div className="drawing" role="region" aria-labelledby={id + field.id}>
-              <Drawing scene={scalar} locked={locked} change={raw => {
-                const parsed = scene.safeParse(raw);
-                if (parsed.success) change(parsed.data);
-              }} />
-            </div>
-          </div>;
+          if (field.kind === "excalidraw") return <CatalogDiagram key={field.id}
+            label={name} saved={scalar} locked={locked} update={change} />;
           if (field.kind === "multi-select") {
             const selected = Array.isArray(value) ? value : [];
             return <fieldset key={field.id}>

@@ -6,7 +6,12 @@ const text = z.string().trim().min(1);
 const ref = z.strictObject({ id, version });
 const source = z.strictObject({
   category: z.enum(["original", "licensed", "official-reference"]),
-  url: z.url({ protocol: /^https?$/ }),
+  url: z.url({ protocol: /^https?$/, hostname: /^(?!.*\.(?:localhost|local|internal|test|invalid)$)(?:[a-z\d-]+\.)+[a-z][a-z\d-]*$/i })
+    .refine(url => {
+      if (!URL.canParse(url)) return false;
+      const parsed = new URL(url);
+      return !parsed.username && !parsed.password;
+    }),
   attribution: text,
 });
 const record = ref.extend({ source });
@@ -104,9 +109,13 @@ export const catalog = bundle.superRefine((data, ctx) => {
     check(!scopes.has(scope) || scopes.get(scope) === r.id, "Ambiguous rubric scope");
     scopes.set(scope, r.id);
   }
+  const activeProcesses = latest(data.processes);
+  check(unique(activeProcesses.map(p => JSON.stringify([key(p.company), normalize(p.role)]))),
+    "Ambiguous active role process");
   for (const p of data.processes) {
     const family = find(data.families, p.family);
     check(family && known(data.companies, p.company) &&
+      unique(Object.keys(p.levelMappings ?? {}).map(normalize)) &&
       Object.values(p.levelMappings ?? {}).every(level => family.levels.includes(level)) &&
       p.rounds.every(r => known(data.types, r.type)) && unique(p.rounds.map(r => r.id)), "Incompatible role process");
   }
@@ -122,10 +131,20 @@ export function latest<T extends Ref>(rows: T[]) {
 
 export const normalize = (name: string) => name.trim().toLowerCase();
 
+const matchesRef = (expected?: Ref, actual?: Ref) => !expected || (!!actual && key(expected) === key(actual));
+const priority = (r: Bundle["rubrics"][number]) =>
+  Number(!!r.company) * 8 + Number(!!r.question) * 4 + Number(!!r.family) * 2 + Number(!!r.level);
+
 export const snapshot = z.strictObject({
   catalogVersion: version, question, format, type,
-  rubric, company: company.optional(), general: z.boolean(),
-});
+  rubric, company: company.optional(), family: family.optional(), level: id.optional(), general: z.boolean(),
+}).refine(s => key(s.question.format) === key(s.format) && key(s.format.type) === key(s.type) &&
+  key(s.rubric.type) === key(s.type) && matchesRef(s.question.family, s.family) &&
+  (!s.question.companies || s.question.companies.some(company => matchesRef(company, s.company))) &&
+  matchesRef(s.rubric.company, s.company) && matchesRef(s.rubric.question, s.question) &&
+  matchesRef(s.rubric.family, s.family) && (!s.level || s.family?.levels.includes(s.level)) &&
+  (!s.rubric.level || s.rubric.level === s.level) && s.general === !priority(s.rubric),
+"Incompatible catalog snapshot dependencies");
 
 export type Snapshot = z.infer<typeof snapshot>;
 
@@ -143,14 +162,15 @@ export function resolve(data: Bundle, q: Bundle["questions"][number], context?: 
   const process = company && context?.role ? latest(data.processes).find(p =>
     key(p.company) === key(company) && normalize(p.role) === normalize(context.role!) &&
     (!q.family || key(p.family) === key(q.family))) : undefined;
-  const family = q.family ?? process?.family;
-  const level = context?.level && (process?.levelMappings?.[context.level] ?? normalize(context.level));
-  const matchesRef = (expected?: Ref, actual?: Ref) => !expected || (actual && key(expected) === key(actual));
-  const priority = (r: Bundle["rubrics"][number]) =>
-    Number(!!r.company) * 8 + Number(!!r.question) * 4 + Number(!!r.family) * 2 + Number(!!r.level);
+  const familyRef = q.family ?? process?.family;
+  const family = data.families.find(f => familyRef && key(f) === key(familyRef));
+  const contextLevel = normalize(context?.level ?? "");
+  const mappedLevel = Object.entries(process?.levelMappings ?? {}).find(([name]) => normalize(name) === contextLevel)?.[1]
+    ?? contextLevel;
+  const level = family?.levels.find(level => level === mappedLevel);
   const rubric = data.rubrics.filter(r => key(r.type) === key(type) &&
     matchesRef(r.company, company) && matchesRef(r.question, q) &&
     matchesRef(r.family, family) && (!r.level || r.level === level))
     .sort((a, b) => priority(b) - priority(a) || b.version - a.version)[0];
-  return { catalogVersion: data.version, question: q, format, type, rubric, company, general: !priority(rubric) };
+  return { catalogVersion: data.version, question: q, format, type, rubric, company, family, level, general: !priority(rubric) };
 }
