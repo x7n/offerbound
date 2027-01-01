@@ -123,7 +123,7 @@ export default function Applications({ plan }: Workspace) {
   });
   return (
     <>
-      <div className="application-heading">
+      <div className="application-heading full-width">
         <h1 tabIndex={-1}>Applications</h1>
         {!!entries.length && (
           <label>

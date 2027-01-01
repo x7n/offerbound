@@ -38,6 +38,7 @@
   --orbit-dark: #50d2ff #c2b1ff #ec9aff #fff;
   --toolbar-height: 49px;
   --sidebar-width: clamp(173px, 17.5vw, 222px);
+  --gutter: 24px;
   /* Sections keep text aligned while a running border sits in the gutter. */
   --bleed: 14px;
   --meta: .75rem;
@@ -100,13 +101,13 @@ header {
   border-bottom: 1px solid var(--toolbar-line);
 }
 main {
-  --gutter: clamp(18px, 4vw, 48px);
   grid-column: 2;
   min-width: 0;
   min-height: calc(100dvh - var(--toolbar-height));
-  padding: 28px max(var(--gutter), (100% - 960px) / 2) 40px;
+  padding: 28px max(var(--gutter), 100% - 960px - var(--gutter)) 40px var(--gutter);
   container: content / inline-size;
 }
+main:has(.full-width):not(:has([hidden] .full-width)) { padding-right: var(--gutter); }
 main:focus { outline: none; }
 .bar,
 nav,
@@ -1221,7 +1222,7 @@ span.agent-chip { background: var(--inset); border-color: var(--line); }
   #sidebar { padding: 16px 9px 12px; }
 }
 @media (max-width: 550px) {
-  :root { --bleed: 10px; }
+  :root { --gutter: 16px; --bleed: 10px; }
   /* Nothing pins on a phone, so content keeps the whole height. */
   html { scroll-padding-top: 0; }
   :root { --toolbar-height: 0px; }

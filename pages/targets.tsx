@@ -340,7 +340,7 @@ function Shortlist({
           </select>
         </div>
       </div>
-      <section className={styles.list} aria-label="Companies">
+      <section className={styles.list + " full-width"} aria-label="Companies">
         <span className={styles.hidden} aria-live="polite">{filtered.length + visibleRoles.length} targets</span>
         {!!filtered.length && <div className={styles.labels} aria-hidden="true">
           <span>Company</span><span>Priority ↓</span><span>Status</span><span>Roles</span>

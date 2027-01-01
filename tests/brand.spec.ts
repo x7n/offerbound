@@ -145,6 +145,47 @@ test("Openings sits under Targets by keyboard and folds away on Escape", async (
   await expect(bank).not.toHaveCSS("background-color", selected);
 });
 
+test("content starts one gutter from the sidebar and lists fill the pane", async ({ page }) => {
+  for (const width of [1920, 1280, 1024, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    const gutter = width > 550 ? 24 : 16;
+    for (const [path, full] of [["/", false], ["/experience", false], ["/agents", false],
+      ["/targets", true], ["/applications", true], ["/practice", true]] as const) {
+      await page.goto(path);
+      await expect(page.locator("main h1").first()).toBeVisible();
+      const box = await page.locator("main").evaluate(main => {
+        const { left, width } = main.getBoundingClientRect();
+        const style = getComputedStyle(main);
+        return {
+          start: main.querySelector("h1")!.getBoundingClientRect().left - left,
+          content: width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+          pane: width,
+        };
+      });
+      expect(box.start, `${path} at ${width}`).toBeCloseTo(gutter, 0);
+      const room = box.pane - 2 * gutter;
+      expect(box.content, `${path} at ${width}`).toBeCloseTo(full ? room : Math.min(room, 960), 0);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
+    }
+  }
+});
+
+test("Settings keeps its reading width when opened from a list", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 800 });
+  const nav = page.getByRole("navigation", { name: "Sections" });
+  for (const path of ["/targets", "/applications", "/practice"]) {
+    await page.goto(path);
+    await expect(page.locator("main h1").first()).toBeVisible();
+    await nav.getByRole("link", { name: "Settings" }).click();
+    await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+    const content = await page.locator("main").evaluate(main => {
+      const style = getComputedStyle(main);
+      return main.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    });
+    expect(content, `Settings from ${path}`).toBeCloseTo(960, 0);
+  }
+});
+
 test("Settings keeps readable text, focus and hover states in Light and Dark", async ({ page }, info) => {
   await page.route("**/local-usage", route => route.fulfill({ json: { since: 0, requests: [1, 2].map(day => ({
     time: Date.now() - day * 1000, feature: "resume", provider: "codex", model: "gpt-6.2-sol",

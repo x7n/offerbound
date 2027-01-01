@@ -49,7 +49,8 @@ answer rubrics, runbook editor, and backup confirmation.
 ## Automated checks
 
 - [brand.spec.ts](../tests/brand.spec.ts) checks each section in both modes,
-  the sidebar, Openings, reloads and Settings contrast.
+  the sidebar, Openings, reloads, Settings contrast, the content gutter at
+  1920, 1280, 1024 and 320 px, and the Settings width when opened from a list.
 - [applications.spec.ts](../tests/applications.spec.ts) and
   [plan.spec.ts](../tests/plan.spec.ts) check status colors and labels.
 - [design.spec.ts](../tests/design.spec.ts) checks the editor in both modes.
