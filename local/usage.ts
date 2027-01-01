@@ -66,6 +66,9 @@ export function usageLedger(directory: string, now = Date.now) {
         })),
       };
     },
+    clear() {
+      db.exec("DELETE FROM requests");
+    },
     close() {
       db.close();
     },

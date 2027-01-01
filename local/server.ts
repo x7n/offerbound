@@ -27,6 +27,7 @@ let active: ReturnType<typeof run> | undefined;
 let monitor: ReturnType<typeof monitoring> | undefined;
 let timer: NodeJS.Timeout | undefined;
 let ledger: ReturnType<typeof usageLedger> | undefined;
+let usageGeneration = 0;
 function recordUsage(...entry: Parameters<ReturnType<typeof usageLedger>["record"]>) {
   try {
     ledger?.record(...entry);
@@ -55,7 +56,7 @@ const server = createServer(async (req, res) => {
     return handle(req, res);
   res.setHeader("Cache-Control", "no-store");
   if (
-    req.method !== "POST" ||
+    (req.method !== "POST" && !(usage && req.method === "DELETE")) ||
     headers.origin !== "http://" + host ||
     headers["sec-fetch-site"] !== "same-origin" ||
     headers["content-type"] !== "application/json"
@@ -66,6 +67,10 @@ const server = createServer(async (req, res) => {
   if (usage) {
     try {
       if (!ledger || shutdown.signal.aborted) throw Error();
+      if (req.method === "DELETE") {
+        ledger.clear();
+        usageGeneration++;
+      }
       const body = JSON.stringify(ledger.read());
       res.writeHead(200, { "Content-Type": "application/json" }).end(body);
     } catch {
@@ -129,6 +134,7 @@ const server = createServer(async (req, res) => {
       controller.abort();
   }
   const started = Date.now();
+  const generation = usageGeneration;
   let counts: Awaited<ReturnType<typeof run>>["usage"] | undefined;
   try {
     active = run(
@@ -160,8 +166,8 @@ const server = createServer(async (req, res) => {
     if (streaming) res.end();
     else res.writeHead(502).end();
   } finally {
-    // Every started request counts, including canceled ones without token counts.
-    recordUsage(input, started, counts);
+    // Clearing history also discards requests that were still running at the time.
+    if (generation === usageGeneration) recordUsage(input, started, counts);
     active = undefined;
   }
 }).listen(port, hostname, () => {

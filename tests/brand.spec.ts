@@ -214,8 +214,10 @@ test("Settings keeps its reading width when opened from a list", async ({ page }
 });
 
 test("Settings keeps readable text, focus and hover states in Light and Dark", async ({ page }, info) => {
+  const today = new Date("2026-12-15T12:00");
+  await page.clock.setFixedTime(today);
   await page.route("**/local-usage", route => route.fulfill({ json: { since: 0, requests: [1, 2].map(day => ({
-    time: Date.now() - day * 1000, feature: "resume", provider: "codex", model: "gpt-6.2-sol",
+    time: today.getTime() - day * 1000, feature: "resume", provider: "codex", model: "gpt-6.2-sol",
     usage: day === 1 ? {} : { input: 9, output: 1, cacheRead: 0, cacheWrite: 0 },
   })) } }));
   // Composite every translucent layer, so disabled and tinted controls count as seen.
@@ -268,7 +270,7 @@ test("Settings keeps readable text, focus and hover states in Light and Dark", a
     for (const theme of ["light", "dark"]) {
       await page.reload();
       await page.getByLabel("Appearance").selectOption(theme);
-      await expect(page.getByText("0 of 2 reported").or(page.getByText("1 of 2 reported"))).toBeVisible();
+      await expect(page.getByText("2 of 2 AI calls have unknown costs.")).toBeVisible();
       await page.locator(".settings").evaluate(root => {
         for (const details of root.querySelectorAll("details")) details.open = true;
       });
@@ -291,13 +293,13 @@ test("Settings keeps readable text, focus and hover states in Light and Dark", a
           await control.evaluate(e => e.removeAttribute("data-audit"));
         }
       }
-      await page.getByLabel("Usage unit").focus();
+      await page.getByLabel("Group usage by").focus();
       await page.keyboard.press("Tab");
-      const summary = page.getByText("Usage details");
+      const summary = page.getByRole("button", { name: /^Resume evaluation, Spend/ });
       await expect(summary).toBeFocused();
       await expect(summary).toHaveCSS("outline-color", theme === "dark" ? "rgb(161, 227, 219)" : "rgb(22, 106, 98)");
       await expect(summary).not.toHaveCSS("outline-style", "none");
-      await page.getByRole("button", { name: /^Resume evaluation/ }).click();
+      await page.getByRole("region", { name: "Runbooks" }).getByRole("button", { name: /^Resume evaluation/ }).click();
       await check("dialog[open]");
       await page.screenshot({ path: info.outputPath(`runbook-${theme}.png`) });
     }

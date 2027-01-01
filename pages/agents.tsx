@@ -25,10 +25,11 @@ export default function Settings({
         <section className="panel" aria-labelledby="agents-title">
           <Connections plan={plan} save={save} agent={agent} />
         </section>
-        <AgentUsage plan={plan} />
-        <Runbooks plan={plan} save={save} interviewDefault={interviewDefault} />
-        <General />
-        <Backup plan={plan} save={save} isCurrent={isCurrent} />
+        <AgentUsage plan={plan}>
+          <Runbooks plan={plan} save={save} interviewDefault={interviewDefault} />
+          <General />
+          <Backup plan={plan} save={save} isCurrent={isCurrent} />
+        </AgentUsage>
       </div>
       <Link href="/practice">Explore practice without sharing</Link>
     </div>

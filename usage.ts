@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { providers, usage, type Receipt } from "./agents";
 import type { Plan } from "./plan";
-import { estimate, rates, reported, tokens } from "./prices";
+import { estimate, tokens } from "./prices";
 
 // Unknown names from a newer log still get a row under their stored name.
 export const features: Record<string, string> = {
@@ -56,9 +56,8 @@ export function combine(saved: Entry[], log?: UsageLog) {
   return log ? [...saved.filter(e => e.time < log.since), ...log.requests] : saved;
 }
 
-export type Unit = "tokens" | "usd";
 export const groupings = {
-  feature: (e: Entry) => features[e.feature] ?? e.feature,
+  feature: (e: Entry) => features[e.feature] ?? (e.feature || "Uncategorized"),
   agent: (e: Entry) => Object.entries(providers).find(([id]) => id === e.provider)?.[1].name ?? e.provider,
   model: (e: Entry) => e.model,
 };
@@ -74,28 +73,23 @@ export function shiftDay(day: string, days: number) {
   return date.toLocaleDateString("sv-SE");
 }
 
-export function summarize(entries: Entry[], unit: Unit) {
-  let total = 0, included = 0, unpriced = 0, unreported = 0;
-  for (const e of entries) {
-    const count = tokens(e.provider, e.usage);
-    const value = unit === "usd" ? e.cost : count;
-    if (value !== undefined) {
-      total += value;
-      included++;
-    }
-    if (count === undefined) {
-      if (value === undefined) unreported++;
-    } else if (e.cost === undefined) unpriced++;
-  }
+function sumKnown(values: (number | undefined)[]) {
+  const known = values.filter(value => value !== undefined);
+  return values.length && !known.length ? undefined : known.reduce((sum, value) => sum + value, 0);
+}
+
+function summarize(entries: Entry[]) {
   return {
-    // No requests is a real zero. Requests without a value are unknown.
-    total: entries.length && !included ? undefined : total,
-    count: entries.length, included, unpriced, unreported,
+    spend: sumKnown(entries.map(e => e.cost)),
+    tokens: sumKnown(entries.map(e => tokens(e.provider, e.usage))),
+    input: sumKnown(entries.map(e => e.usage.input)),
+    output: sumKnown(entries.map(e => e.usage.output)),
+    count: entries.length,
+    incomplete: entries.filter(e => e.cost === undefined).length,
   };
 }
-export type Summary = ReturnType<typeof summarize>;
 
-export function report(entries: Entry[], first: string, last: string, unit: Unit, grouping: Grouping) {
+export function report(entries: Entry[], first: string, last: string, grouping: Grouping) {
   const days = new Map<string, Entry[]>();
   for (let day = first; day <= last; day = shiftDay(day, 1)) days.set(day, []);
   const selected = [];
@@ -106,18 +100,12 @@ export function report(entries: Entry[], first: string, last: string, unit: Unit
     selected.push(e);
   }
   return {
-    ...summarize(selected, unit),
-    days: [...days].map(([day, rows]) => ({ day, ...summarize(rows, unit) })),
+    ...summarize(selected),
+    days: [...days].map(([day, rows]) => ({ day, ...summarize(rows) })),
     groups: [...Map.groupBy(selected, groupings[grouping])]
-      .map(([name, rows]) => ({ name, ...summarize(rows, unit) }))
-      .sort((a, b) => (b.total ?? -1) - (a.total ?? -1) || a.name.localeCompare(b.name)),
-    sources: [...Map.groupBy(selected.filter(e => e.cost !== undefined), priceSource)]
-      .map(([name, rows]) => ({ name, count: rows.length })),
+      .map(([name, rows]) => ({ name, ...summarize(rows) }))
+      .sort((a, b) => (b.spend ?? -1) - (a.spend ?? -1) || a.name.localeCompare(b.name)),
   };
 }
 
-function priceSource(e: Entry) {
-  if (e.rate === reported) return groupings.agent(e) + "’s own estimate";
-  const row = rates.find(r => r.version === e.rate);
-  return row ? `${row.publisher} prices checked ${row.checked}` : `price version ${e.rate}`;
-}
+export type UsageReport = ReturnType<typeof report>;
