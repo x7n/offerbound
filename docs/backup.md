@@ -151,6 +151,9 @@ Downloads use version 2. It extends the five required version 1 arrays.
   from shared records, even when no roles were extracted. Earlier files
   without the flag can still identify imports by retained source blocks
   or cited lines. Without either, older drafts open as blank drafts.
+- The optional `template.layout` list on a draft or saved version keeps the
+  [section order and headings](resume-structure.md) of an import. Earlier files
+  without it use the standard order.
 - The optional `shared` object holds one revision of the shared Profile
   and Work Experience library. A different revision or content under that
   single identity blocks restore. Shared records retain profile fields, roles

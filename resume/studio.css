@@ -766,6 +766,7 @@ html:has(.studio) {
   }
   .resume-review {
     .review-original .source { max-height: 62vh; }
+    > .actions:last-child { margin-top: 1rem; }
     .review-row {
       display: flex;
       align-items: center;

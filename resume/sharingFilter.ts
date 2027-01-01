@@ -1,11 +1,22 @@
 import type { Template } from "./template";
+import { isPersonName, privateLabel } from "./chinese";
 import { safeLine } from "./roles";
 import { scanFieldLimit } from "./scan";
+
+// Chinese has no word breaks, so a Han name can sit inside a sentence.
+function hanName(value: string) {
+  const characters = [...value.replace(/\s/g, "")].map(literal).join(String.raw`\s*`);
+  return new RegExp(characters, "giu");
+}
+function literal(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
 
 export function privatePatterns(
   t: Template,
   headlineNames: Iterable<string> = [],
 ) {
+  const names = [t.name, ...headlineNames].filter(isPersonName);
   return [
     ...headlineNames,
     t.name,
@@ -21,11 +32,12 @@ export function privatePatterns(
       (value) =>
         new RegExp(
           String.raw`(?<![\p{L}\p{N}\p{M}])` +
-            value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&") +
+            literal(value) +
             String.raw`(?![\p{L}\p{N}\p{M}])`,
           "giu",
         ),
-    );
+    )
+    .concat(names.map(hanName));
 }
 
 export function sharingFilter(t: Template, headlineNames: Iterable<string> = []) {
@@ -33,7 +45,7 @@ export function sharingFilter(t: Template, headlineNames: Iterable<string> = [])
   function safeValue(value: string, check = safeLine) {
     return (
       value.length <= scanFieldLimit &&
-      value.split("\n").every(line => check(line)) &&
+      value.split("\n").every(line => check(line)) && !privateLabel.test(value) &&
       !privateValues.some((pattern) => value.search(pattern) !== -1)
     );
   }

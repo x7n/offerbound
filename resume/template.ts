@@ -1,7 +1,9 @@
-import { narrative, dateRange, knownHeading, profileKeys, linkLabels, localRoleHeading, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole } from "./roles.ts";
+import { narrative, dateRange, knownHeading, profileKeys, linkLabels, localRoleHeading, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole, belowBullet, belowBulletArea, leadingDates, strayDates, continuesDetail } from "./roles.ts";
+import { dutyLabel, isPersonName, heading as chineseHeading, finished, isPlace, labelKey, roleSummaryLabel, sectionKind, spacedProfile, toolLabel } from "./chinese.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
+export const orderedParts = z.enum(["summary", "skills", "experience", "education", "sections"]);
 export const template = z.object({
   name: z.string(),
   email: z.string(),
@@ -18,11 +20,49 @@ export const template = z.object({
     dates: z.string(), location: z.string(), details: z.string(),
   })).optional(),
   sections: z.array(pair),
+  // Source order and headings. The nth "sections" entry places sections[n].
+  // Resumes saved without it keep the standard order.
+  layout: z.array(z.object({ part: orderedParts, title: z.string() })).optional(),
 });
 export type Template = z.infer<typeof template>;
 
+const standardParts = ["summary", "skills", "experience", "education"] as const;
+export type Placement = { part: z.infer<typeof orderedParts>; title: string; index: number };
+
+// Resolve the saved order against current content. A part added later takes its
+// standard place, and a new custom section goes last.
+export function placements({ layout = [], sections }: Pick<Template, "layout" | "sections">): Placement[] {
+  const rows: Placement[] = [];
+  let index = 0;
+  for (const { part, title } of layout) {
+    if (part === "sections") {
+      if (index < sections.length) rows.push({ part, title: "", index: index++ });
+    } else if (!rows.some(row => row.part === part)) rows.push({ part, title, index: 0 });
+  }
+  standardParts.forEach((part, i) => {
+    if (rows.some(row => row.part === part)) return;
+    const before = rows.findLastIndex(row => (standardParts.slice(0, i) as string[]).includes(row.part));
+    rows.splice(before + 1, 0, { part, title: "", index: 0 });
+  });
+  while (index < sections.length) rows.push({ part: "sections", title: "", index: index++ });
+  return rows;
+}
+
+// Keep the remaining sections in place when one is removed.
+export function removeSection(template: Template, index: number) {
+  template.sections.splice(index, 1);
+  let seen = 0;
+  const at = template.layout?.findIndex(row => row.part === "sections" && seen++ === index) ?? -1;
+  if (at >= 0) template.layout!.splice(at, 1);
+}
+
 function markdownHeading(line: string) {
   if (/^#{1,6}\s/.test(line.trim())) return clean(line).replace(/:$/, "").trim();
+}
+
+// The candidate name can follow a Chinese title such as 个人简历.
+export function nameLine(lines: string[]) {
+  return lines.findIndex((line) => line.trim() && chineseHeading(clean(line)) !== "contact");
 }
 
 export function heading(line: string, first = false) {
@@ -77,16 +117,16 @@ function contactValues(bit: string) {
 
 function contactPart(raw: string) {
   const bit = clean(raw).replace(/^[-*]\s+/, "").replace(/^\*\*([^*]+?)\*\*(:?)/, "$1$2");
-  const match = bit.match(/^([^:@[]{1,48}):\s*(?!\/\/)(.+)$/);
+  const match = bit.match(/^([^:：@[]{1,48})[:：]\s*(?!\/\/)(.+)$/) ?? bit.match(spacedProfile);
   const label = match?.[1].trim() ?? "";
   return {
     label, value: match?.[2] ?? bit, link: linkLabels.has(label.toLowerCase()),
-    field: profileKeys.get(label.toLowerCase()),
+    field: profileKeys.get(labelKey(label).toLowerCase()),
   };
 }
 
 function candidateName(value: string) {
-  return !hasRole(value) && /^[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(value);
+  return isPersonName(value) || !hasRole(value) && /^[\p{L}.'-]+(?: +[\p{L}.'-]+)+$/u.test(value);
 }
 
 const separator = /\s*[|·•▪●◦]\s*|\t+|\s+[-–]\s+(?=\S+@|https?:|\[|\+\d)/i;
@@ -155,7 +195,7 @@ function readContact(result: Template, line: string, first: boolean) {
     if (phone) result.phone ||= phone;
     for (const [position, part] of fragments.entries()) {
       const namePosition = first && !index && !position && bit.startsWith(part);
-      const city = part.match(cityState)?.[1];
+      const city = isPlace(part) ? part : part.match(cityState)?.[1];
       if (!result.location && city && (!namePosition || result.name || city.split(/\s+/).length <= 2))
         result.location = part;
       else if (namePosition && candidateName(part))
@@ -164,45 +204,63 @@ function readContact(result: Template, line: string, first: boolean) {
   }
 }
 
+// Supporting sections that a scan or evaluation may include. Match on the
+// kind so a section keeps the candidate's own label.
+export function supportingKind(label: string) {
+  return sectionKind(label) ?? (knownHeading(label) ?? label).toLowerCase();
+}
+
 const skillLabel = /\b(?:skills|technical|leadership|tools|technologies|languages|expertise|competencies|frameworks|stack)\b/i;
 
 const formattedSkill = /^\*\*([^:*]+):\*\*\s+(.+)$/;
 
 export function skillPair(row: string) {
   const value = row.replace(bullet, "").trim();
-  const match = value.match(formattedSkill) ?? value.match(/^([^:]{1,60}):\s*(.+)$/);
+  const match = value.match(formattedSkill) ?? value.match(/^([^:：]{1,60})[:：]\s*(.+)$/);
   return { label: match?.[1] ?? "", value: match?.[2] ?? value };
 }
 
 // Only copy explicit values. Unrecognized text stays in the immutable source.
-export function readTemplate(text: string, segment = segmentExperience(text)) {
+export function readTemplate(text: string, segment = segmentExperience(text, "", true)) {
   const result = emptyTemplate();
-  const { blocks, assignments } = segment;
-  const ranges = [...blocks, ...assignments];
+  const { blocks, assignments, tables } = segment;
+  const ranges = [...blocks, ...assignments, ...tables];
   const work = new Map(ranges.map(({ start, end }) => [start, end]));
   let section = "profile";
+  let sourceHeading = "";
   let content: string[] = [];
+  const layout: NonNullable<Template["layout"]> = [];
+  function place(part: z.infer<typeof orderedParts>, title = "") {
+    if (part === "sections" || !layout.some(row => row.part === part)) layout.push({ part, title });
+  }
   function flush() {
     const value = content.join("\n").trim();
     content = [];
     if (!value || section === "experience") return;
-    if (/^(professional )?summary$/i.test(section) && !result.summary)
+    if (/^(professional )?summary$/i.test(section) && !result.summary) {
       result.summary = value;
-    else if (/^education$/i.test(section) && !result.education)
+      place("summary", sourceHeading);
+    } else if (/^education$/i.test(section) && !result.education) {
       result.education = value;
-    else if (/^(technical )?skills$/i.test(section)) {
+      place("education", sourceHeading);
+    } else if (/^(technical )?skills$/i.test(section)) {
       for (const row of value.split("\n"))
         if (row.trim()) result.skills.push(skillPair(row));
-    } else result.sections.push({ label: section, value });
+      place("skills", sourceHeading);
+    } else {
+      result.sections.push({ label: sourceHeading, value });
+      place("sections");
+    }
   }
   const lines = text.split(/\r?\n/);
-  const first = lines.findIndex((line) => line.trim());
+  const first = nameLine(lines);
   for (let index = 0; index < lines.length; index++) {
     const raw = lines[index];
     const line = raw.trim();
     const end = work.get(index);
     if (end !== undefined) {
       flush();
+      place("experience", section === "experience" ? sourceHeading : "");
       index = end - 1;
       section = "experience";
       continue;
@@ -237,6 +295,7 @@ export function readTemplate(text: string, segment = segmentExperience(text)) {
         if (skills) {
           flush();
           result.skills.push({ label: "", value: group.trim() });
+          place("skills", sourceHeading);
         } else content.push(group);
         index = end;
         continue;
@@ -245,11 +304,14 @@ export function readTemplate(text: string, segment = segmentExperience(text)) {
     const skill = summary && line.replace(bullet, "").match(formattedSkill);
     if (skill && skillLabel.test(skill[1])) {
       result.skills.push({ label: skill[1], value: skill[2] });
+      place("summary", sourceHeading);
+      place("skills");
       continue;
     }
     if (title) {
       flush();
       section = title;
+      sourceHeading = clean(line).replace(/[:：]$/, "").trim();
       continue;
     }
     if (!/^(profile|contact)$/i.test(section)) {
@@ -266,6 +328,7 @@ export function readTemplate(text: string, segment = segmentExperience(text)) {
     else readContact(result, line, index === first);
   }
   flush();
+  if (layout.length) result.layout = layout;
   return result;
 }
 
@@ -273,10 +336,16 @@ export function readTemplate(text: string, segment = segmentExperience(text)) {
 // intact, but never turn a project heading, date or tool list into a claim.
 const contextLabel = /^(?:products?|domains?|projects?|tools|technologies|tech(?:nology)? stack)(?:\s*\/\s*(?:products?|domains?|projects?|tools|technologies))*$/i;
 
+const dutyHeading = /^(?:(?:key|main|selected|core) )?(?:responsibilities|achievements|accomplishments|contributions|highlights)$/i;
+
 function listContext(row: string) {
   const value = row.replace(bullet, "").trim();
   const prefix = value.match(/^[*_~`]{0,3}([^:：*_~`]+)[*_~`]{0,3}[:：][*_~`]{0,3}/);
-  const label = prefix?.[1] ?? headingValue(value);
+  const label = prefix?.[1].trim() ?? headingValue(value);
+  if (toolLabel.test(label)) return "tools";
+  // Text after a duty label is a claim. Only a bare label is context.
+  const bare = headingValue(value);
+  if (dutyLabel.test(bare) || dutyHeading.test(bare)) return "context";
   if (!contextLabel.test(label)) return;
   if (prefix && contextJob(value.slice(prefix[0].length).trim())) return "job";
   return /\b(?:tools|technologies|tech(?:nology)? stack)\b/i.test(label) ? "tools" : "context";
@@ -303,9 +372,34 @@ function listLabel(row: string, tools: boolean, supportingAction = false) {
 
 // Explicit role context is neither a contribution nor a resume-level section.
 export function roleDetail(row: string) {
+  const chinese = row.replace(bullet, "").trim().match(/^(?:\*\*)?([^:：*]{2,8})(?:\*\*)?[:：](?:\*\*)?\s*(\S.*)$/);
+  if (chinese && safeLine(row)) {
+    if (toolLabel.test(chinese[1])) return { field: "skills", value: chinese[2].trim() };
+    if (roleSummaryLabel.test(chinese[1])) return { field: "summary", value: chinese[2].trim() };
+  }
   const match = row.trim().match(/^(?:\*\*)?(role summary|skills used|role skills|tools|technologies|tech stack)(?:\*\*)?:(?:\*\*)?\s*(.+)$/i);
   if (!match || !match[2].replace(/\*/g, "").trim() || (!safeLine(row) && !/^role summary$/i.test(match[1])) || contextJob(match[2])) return;
   return { field: /^role summary$/i.test(match[1]) ? "summary" : "skills", value: match[2].trim() };
+}
+
+// A detail without final punctuation can run on to the next unmarked line.
+function detailEnd(lines: string[], start: number, eligible?: (row: string) => boolean) {
+  let end = start + 1;
+  const detail = roleDetail(lines[start]);
+  if (!detail) return end;
+  while (lines[end]?.trim() && !finished.test(lines[end - 1]) && !bullet.test(lines[end]) &&
+      !knownHeading(lines[end]) && !markdownHeading(lines[end]) && !listContext(lines[end]) && !roleDetail(lines[end]) &&
+      continuesDetail(lines, end, detail.field === "skills") && (!eligible || eligible(lines[end]))) end++;
+  return end;
+}
+
+export function roleDetails(lines: string[]) {
+  return lines.flatMap((line, i) => {
+    const detail = roleDetail(line);
+    if (!detail) return [];
+    const rest = lines.slice(i + 1, detailEnd(lines, i)).map(row => row.trim());
+    return { ...detail, value: [detail.value, ...rest].join("\n") };
+  });
 }
 
 export function listedRole(lines: string[], start = 0, eligible?: (row: string) => boolean) {
@@ -322,12 +416,19 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     if (eligible && !eligible(row)) break;
     const depth = row.trim().match(/^#+(?=\s)/)?.[0].length;
     const context = listContext(row);
+    const last = detailEnd(lines, i, eligible);
     if (!context && roleDetail(row)) {
       structured = true;
-      end = i + 1;
+      end = last;
+      i = last - 1;
       continue;
     }
     if (context === "job") break;
+    if (!context && i === end && (tools || body.at(-1) === lines[i - 1]) && belowBullet(lines, start, i) === "wrap") {
+      if (!tools) body.push(row);
+      end = i + 1;
+      continue;
+    }
     const section = knownHeading(row);
     if (section && (depth || context !== "tools" || !/[:：]/.test(row))) break;
     if (depth) {
@@ -345,7 +446,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     if (context && (!tools || indent === tools.labelIndent)) {
       if (context === "tools") {
         const standalone = contextLabel.test(headingValue(row.replace(bullet, "")));
-        let next = i + 1;
+        let next = last;
         while (lines[next]?.trim() === "") next++;
         const child = lines[next];
         if (child && bullet.test(child)) {
@@ -356,7 +457,8 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
         } else if (section) break;
       } else tools = undefined;
       structured = true;
-      end = i + 1;
+      end = last;
+      i = last - 1;
       continue;
     }
     if (tools) {
@@ -379,7 +481,8 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
       }
       if (i > end) structured = true;
       body.push(row);
-    } else if (i === end && body.at(-1) === lines[i - 1] && continuesBullet(lines[i - 1], row)) {
+    } else if (i === end && body.at(-1) === lines[i - 1] && !belowBullet(lines, start, i) && continuesBullet(lines[i - 1], row) &&
+        !startsRole(lines, start, i)) {
       body.push(row);
     } else break;
     end = i + 1;
@@ -462,7 +565,7 @@ function datedAssignments(lines: string[], start: number) {
       }
       const from = i++;
       while (lines[i]?.trim() && !bullet.test(lines[i]) && !/^#+\s/.test(lines[i].trim()) &&
-             continuesBullet(lines[i - 1], lines[i]) && !startsRole(lines, from, i)) i++;
+             (belowBullet(lines, from, i) === "wrap" || continuesBullet(lines[i - 1], lines[i]) && !startsRole(lines, from, i))) i++;
       const excerpt = lines.slice(from, i).join("\n");
       stories.push({ excerpt, sourceLine: from + 1, contribution: excerpt.replace(bullet, "").trim() });
       i = next(i);
@@ -538,8 +641,12 @@ export function segmentExperience(source: string, section = "", local = false) {
   let roleDepth: number | undefined;
   const lines = source.split("\n");
   const hasWorkHeading = lines.some((line) => knownHeading(line) === "experience");
-  const first = lines.findIndex((line) => line.trim());
+  const first = nameLine(lines);
   let start: number | undefined;
+  // From a line that may not belong to the role above, up to the next heading.
+  let doubtful = false;
+  // The last role has no dates, so dates below it may be its own.
+  let undated = false;
   const offsets = [0];
   for (const line of lines) offsets.push(offsets.at(-1)! + line.length + 1);
   const blocks: { text: string; scanText: string; start: number; end: number; offset: number }[] = [];
@@ -548,6 +655,13 @@ export function segmentExperience(source: string, section = "", local = false) {
     const text = lines.slice(start, end).join("\n").trim();
     const rows = text.split("\n");
     const { count, employer, dates } = describe(rows);
+    undated = !dates;
+    if (doubtful) {
+      doubtful = false;
+      partial = true;
+      start = undefined;
+      return;
+    }
     const body = rows.slice(count);
     if (
       body.some((row) => !metadataOnly(row) && !hasRole(row)) &&
@@ -611,9 +725,10 @@ export function segmentExperience(source: string, section = "", local = false) {
       roleDepth = undefined;
     }
     const { title: h, job, employer } = classify(line, hasTitle, section, i === first);
-    if (h) {
+    if (h && !(start !== undefined && belowBullet(lines, start, i) === "wrap")) {
       flush(i);
       inferred = false;
+      undated = false;
       if (knownHeading(line)) roleDepth = undefined;
       else if (roleDepth) partial = true;
       section = h;
@@ -646,9 +761,22 @@ export function segmentExperience(source: string, section = "", local = false) {
       flush(i, !!line);
       continue;
     }
+    // Dates that may belong to the role above, or the rest of a bullet that
+    // was left out, must not open a role.
+    if (start === undefined ? (undated && leadingDates(lines, i)) || belowBulletArea(lines, 0, i) : strayDates(lines, start, i)) {
+      flush(i);
+      partial = true;
+      continue;
+    }
     if (roleInList(lines, i) || listContext(line) === "job") {
       flush(i);
       partial = true;
+      continue;
+    }
+    if (!listContext(line) && !roleDetail(line) && belowBullet(lines, start ?? 0, i) === "doubt") {
+      flush(i);
+      start = i;
+      doubtful = true;
       continue;
     }
     if (start !== undefined && startsRole(lines, start, i)) {

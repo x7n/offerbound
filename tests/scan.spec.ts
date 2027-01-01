@@ -4468,14 +4468,20 @@ test("dated project headings cannot attach a slash-separated job to the parent r
   for (const title of ["Managed Services Engineer:", "managed services engineer：", "Managed Services Engineer", "Managed Services Director of Operations",
     "Project Manager: Oak", "Oak: Project Manager", "**Project Manager**： Oak", "Oak： **Project Manager**",
     "Managed services engineer for Oak", "Senior engineer for Oak", "senior engineer for Oak",
-    "Chief of Staff", "Head of Product for Europe", "Director of Engineering for Europe",
-    "Head of Operations", "Oak / Head of Operations", "Oak/Head of Operations", "Head of Operations/Oak",
+    "Oak / Head of Operations", "Oak/Head of Operations", "Head of Operations/Oak",
     "Head of Operations ▪ Oak",
     "Oak, Head of Operations", "Head of Operations, Oak", "Oak (Head of Operations)", "Head of Operations (Oak)"]) {
     const combined = block + "\n\n#### " + title + "\n2021 - 2022\n- Managed a team.";
     const text = "## Experience\n" + combined;
     expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block]);
     expect(localCompanies(text)[0].roles[0].stories.map(s => s.contribution)).toEqual(["Built tools."]);
+  }
+  // A clear leadership title is its own dated job, never part of the parent.
+  for (const title of ["Chief of Staff", "Head of Product for Europe", "Director of Engineering for Europe", "Head of Operations"]) {
+    const child = "#### " + title + "\n2021 - 2022\n- Managed a team.";
+    const text = "## Experience\n" + block + "\n\n" + child;
+    expect(prepare(text, scanDestination).approval?.input.task.experience).toEqual([block, child]);
+    expect(localCompanies(text).map(c => [c.employer, ...c.roles.map(r => r.title)])).toEqual([["Pine", "Engineer"], ["", title]]);
   }
   const project = block + "\n\n#### CI/CD\n2021 - 2022\n- Shipped releases.";
   expect(prepare("## Experience\n" + project, scanDestination).approval?.input.task.experience).toEqual([project]);

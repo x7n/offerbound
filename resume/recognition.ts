@@ -1,10 +1,10 @@
 import { clean } from "./roles";
-import { emptyTemplate, heading, profileMatcher, skillPair, segmentExperience } from "./template";
+import { emptyTemplate, heading, nameLine, profileMatcher, skillPair, segmentExperience } from "./template";
 import { newStory, recognize, type Original, type Recognition } from "./store";
 
 function parseSource(source: string) {
   const lines = source.split("\n");
-  const first = lines.findIndex((line) => line.trim());
+  const first = nameLine(lines);
   return lines.map((row, index) => {
     const text = row.trim();
     return {
@@ -37,8 +37,7 @@ function sourceRows(lines: ReturnType<typeof parseSource>, draft: Recognition) {
       "Experience",
       draft.companies.flatMap((c) =>
         c.roles.flatMap((r) => [
-          r.sourceBlock ?? "",
-          ...r.stories.filter((s) => !s.sourceLine && !s.unverifiedExcerpt).map((s) => s.excerpt),
+          ...r.stories.filter((s) => !s.sourceLine && !s.unverifiedExcerpt && !r.sourceBlock?.includes(s.excerpt)).map((s) => s.excerpt),
         ]),
       ),
     ],
@@ -54,6 +53,17 @@ function sourceRows(lines: ReturnType<typeof parseSource>, draft: Recognition) {
   for (const company of draft.companies)
     for (const role of company.roles)
       for (const line of role.assignment?.lines ?? []) lineLabels.set(line - 1, "Experience");
+  // Locate role text by position. The same duty can also appear in a role that
+  // was not recognized, and that line still needs review.
+  const starts = new Map<string, number[]>();
+  lines.forEach(({ text }, i) => starts.set(text, [...(starts.get(text) ?? []), i]));
+  for (const company of draft.companies)
+    for (const { sourceBlock } of company.roles) {
+      const block = sourceBlock?.split("\n") ?? [];
+      for (const at of starts.get(block[0]?.trim()) ?? [])
+        if (block.every((line, i) => lines[at + i]?.text === line.trim()))
+          block.forEach((_, i) => lineLabels.set(at + i, "Experience"));
+    }
   const labels = new Map<string, string>();
   for (const [label, values] of sections)
     for (const value of values)
@@ -122,7 +132,7 @@ export function placeStory(draft: Recognition, row: SourceRow, roleId: string) {
 }
 
 export function skillTokens(value: string) {
-  return Array.from(value.matchAll(/[^,;，•\n]+/g))
+  return Array.from(value.matchAll(/[^,;，、；•\n]+/g))
     .filter(([part]) => part.trim())
     .map(({ 0: part, index }) => ({
       start: index + part.length - part.trimStart().length,

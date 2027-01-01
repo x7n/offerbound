@@ -714,6 +714,10 @@ readable text to keep with the attachment or choose **Remove attachment**.
 Profile links can come from labeled fields, visible URLs and Markdown
 link targets. Hidden hyperlink destinations in PDF and DOCX files are
 not imported.
+English and Chinese resumes are recognized. Sections, roles and bullets
+stay in their original order. A job heading that cannot be recognized stays
+in **Needs review**. See [resume structure](docs/resume-structure.md) for
+supported headings and limits.
 Images, columns, headers and custom formatting may be missing or
 out of order. Paste text for scans, protected or unsupported files.
 Saved files stay available byte for byte. Pasted text is saved with
@@ -801,7 +805,8 @@ filename. PDF embeds subsets of locally packaged Noto Sans and Noto Sans SC
 (SIL Open Font License). If a character is unavailable, use Word or TXT.
 Word paragraphs are editable and use fonts available on the reader’s
 device. Line and page breaks can vary.
-Neither format reproduces the imported layout.
+Downloads keep the section order and headings of the imported resume.
+Neither format reproduces its visual layout.
 
 **Compare versions** shows resume text and story facts side by side
 when versions differ. **Restore as draft** replaces the
@@ -845,8 +850,10 @@ request. Profile stays local. After extraction, open **Evaluation details**
 in **Structured** to check the model, runbook version and limits. Review the
 text and request count before choosing **Evaluate resume** to send it.
 Evaluation excludes Profile but sends eligible text from other sections as
-written, including email, phone or social details repeated there. The agent
-is instructed to ignore contact details and evaluate resume substance.
+written, including email, phone or social details repeated there. Text with a
+[recognized Chinese contact or identity label](docs/resume-structure.md#recognized-forms)
+stays local. The agent is instructed to ignore contact details and evaluate
+resume substance.
 The result opens with an **Overall assessment**, up to three **Fix first**
 priorities and passages **Worth keeping**. Section findings follow, then
 **Facts to confirm**. See [Resume evaluation](docs/resume-evaluation.md) for
@@ -965,9 +972,10 @@ remaining requests again. If the default changes or is retested, choose
    approve the wording. Export TXT or copy it into the original layout.
    Editing the role or story reopens approval and keeps prior exports.
 2. For an imported resume, choose **Extract stories** on the local server.
-   No excerpts are preselected. Suggestions use recognizable English headings
-   or job titles and evidence. Choose or paste an exact role excerpt with
-   dates or location as applicable, followed by narrative or bulleted work.
+   No excerpts are preselected. Suggestions use recognizable English or
+   Chinese headings or job titles and evidence. Choose or paste an exact role
+   excerpt with dates or location as applicable, followed by narrative or
+   bulleted work.
    Keep wrapped bullets and their quantities together. Leave contact
    details and URLs outside the excerpt. If the layout prevents
    selection, use **Add company** to enter stories manually.

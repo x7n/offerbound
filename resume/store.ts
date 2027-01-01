@@ -12,8 +12,9 @@ import {
   emptyTemplate,
   readTemplate,
   segmentExperience,
-  roleDetail,
+  roleDetails,
 } from "./template";
+import { joinLines } from "./VersionText";
 import { receipt } from "../agents";
 import {
   citedEvidence,
@@ -347,8 +348,9 @@ export type ResumeVersion = Recognition & Pick<Draft, "targetCompany" | "targetR
 };
 
 export function hasResumeContent({ template, companies }: Recognition) {
-  return Object.values(template).some((field) =>
-    typeof field === "string" ? field.trim() : field?.some((row) => Object.values(row).some((value) => value.trim())),
+  // Order alone is not content.
+  return Object.entries(template).some(([key, field]) => key !== "layout" && field !== undefined && (
+    typeof field === "string" ? field.trim() : field.some((row) => Object.values(row).some((value) => value.trim()))),
   ) || companies.some(({ employer, roles }) => employer.trim() || roles.some((role) =>
     role.summary?.trim() || role.skills?.some(skill => skill.trim()) || role.title.trim() || role.team.trim() || role.location?.trim() || role.dates.trim() ||
     role.stories.some((story) => story.title?.trim() || story.context.trim() ||
@@ -513,6 +515,12 @@ export async function library() {
 
 export function localCompanies(text: string) {
   const groups: Company[] = [];
+  // Group consecutive roles only. Returning to an earlier employer starts a
+  // new entry so the source order survives.
+  const lastCompany = (employer: string) => {
+    const last = groups.at(-1);
+    return last?.employer === employer ? last : undefined;
+  };
   const sourceLines = text.split("\n");
   let previous: { company: Company; end: number; childDepth?: number } | undefined;
   const { blocks, tables, assignments } = segmentExperience(text, "", true);
@@ -520,7 +528,7 @@ export function localCompanies(text: string) {
   for (const entry of entries.slice(0, 100)) {
     if ("roles" in entry) {
       previous = undefined;
-      let company = groups.find(c => c.employer === entry.employer);
+      let company = lastCompany(entry.employer);
       if (!company) {
         company = { id: crypto.randomUUID(), employer: entry.employer, roles: [] };
         groups.push(company);
@@ -539,7 +547,7 @@ export function localCompanies(text: string) {
         const key = JSON.stringify([employer, title, team, dates]);
         let role = roles.get(key);
         if (!role) {
-          let company = groups.find(c => c.employer === employer);
+          let company = lastCompany(employer);
           if (!company) {
             company = { id: crypto.randomUUID(), employer, roles: [] };
             groups.push(company);
@@ -557,7 +565,7 @@ export function localCompanies(text: string) {
     const lines = block.split("\n");
     const { employer, canInherit, title, dates, team, location, count } = describe(lines);
     const depth = (line: string) => line.trim().match(/^#+(?=\s)/)?.[0].length;
-    const childDepth = depth(lines[0]) && count > 1 ? depth(lines.slice(1, count).find(line => line.trim()) ?? "") : undefined;
+    const childDepth = depth(lines[0]) && count > 1 ? lines.slice(1, count).map(depth).find(Boolean) : undefined;
     const sibling = previous?.childDepth && previous.childDepth === depth(lines[0]) &&
       sourceLines.slice(previous.end, start).every(line => !line.trim());
     if (!title || !clearRole(block, true)) continue;
@@ -566,7 +574,7 @@ export function localCompanies(text: string) {
     // A second title immediately below the first role can be a promotion.
     // Only carry the company inside the same uninterrupted source group.
     const company = employer
-      ? groups.find((c) => c.employer === employer)
+      ? lastCompany(employer)
       : canInherit && previous && (previous.end === start || sibling)
         ? previous.company
         : undefined;
@@ -576,10 +584,10 @@ export function localCompanies(text: string) {
       roles: [],
     };
     if (!company) groups.push(group);
-    const details = lines.slice(count).flatMap(line => roleDetail(line) ?? []);
-    const summary = details.find(item => item.field === "summary")?.value;
+    const details = roleDetails(lines.slice(count));
+    const summary = details.filter(item => item.field === "summary").map(item => joinLines(item.value)).join("\n");
     const skills = details.filter(item => item.field === "skills")
-      .flatMap(item => item.value.split(/[,;，]/).map(token => token.trim()).filter(Boolean));
+      .flatMap(item => item.value.split(/[,;，、；\n]/).map(token => token.trim()).filter(Boolean));
     group.roles.push({
       ...newRole(),
       ...(summary && { summary }),

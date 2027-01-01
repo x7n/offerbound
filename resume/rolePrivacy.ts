@@ -1,3 +1,4 @@
+import { channelLabel, privateLabel } from "./chinese.ts";
 import { extractUrls, phoneText } from "./roles.ts";
 
 export const boundary = "█";
@@ -11,7 +12,8 @@ const contacts = [
   /\b(?:US citizen|permanent resident|authori[sz]ed to work\b[^.;\n]*)/gi,
 ];
 const label = /\b(?:full[ _-]+name|name|location|address|phone|mobile|e-?mail|contact|linkedin|github|website|portfolio|social|link|(?:work[ _-]+)?authori[sz]ation|visa|references?|referees?)(?:[ _-]+(?:user[ _-]*name|handle|account|profile|id|url|address|status|number|details?|website)){0,2}(?:\s*[(\[{（][^\n)\]}）]{1,40}[)\]}）])?[*_~\x60\]]*\s*(?:[:：=＝|]|\p{Pd}\s)\s*[*_~\x60]*/giu;
-const labeledValue = /^[^\n;|•·!?]*?(?=[.!?](?:\s|$)|[\n;|•·!?]|$)/u;
+const chineseLabel = new RegExp(privateLabel.source, "giu");
+const labeledValue = /^[^\n;；|｜•·!?。！？]*?(?=[.!?](?:\s|$)|[\n;；|｜•·!?。！？]|$)/u;
 
 export function maskContacts(text: string, profile: RegExp[] = []) {
   const spans: [number, number][] = [];
@@ -34,10 +36,13 @@ export function maskContacts(text: string, profile: RegExp[] = []) {
     add(offset, value);
   }
   const starts = new Set(spans.map(([start]) => start));
-  for (const match of text.matchAll(label)) {
+  for (const match of [...text.matchAll(label), ...text.matchAll(chineseLabel)]) {
     const start = match.index + match[0].length;
     spans.push([match.index, start]);
-    if (!starts.has(start)) add(start, text.slice(start).match(labeledValue)?.[0].trimEnd() ?? "");
+    if (starts.has(start)) continue;
+    // An address or name list can hold commas. A number or account cannot.
+    const value = text.slice(start).match(labeledValue)?.[0] ?? "";
+    add(start, (channelLabel.test(match[0]) ? value.replace(/^([!-~\s]+)，.*$/u, "$1") : value).trimEnd());
   }
   if (!spans.length) return text;
   let end = 0, result = "";

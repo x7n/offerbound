@@ -1,6 +1,7 @@
 import { localCompanies } from "./store";
 import { readTemplate, segmentExperience } from "./template";
 import { pageText } from "./pdfText";
+import { wordText } from "./wordText";
 // Keep parsing away from the editor so a slow import can be terminated.
 async function extract(file: File) {
   const bytes = await file.arrayBuffer();
@@ -8,11 +9,17 @@ async function extract(file: File) {
     return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   if (/\.docx$/i.test(file.name)) {
     const mammoth = await import("mammoth");
-    // Mammoth separates each Word paragraph with two newlines. Preserve
-    // actual empty paragraphs as boundaries between experience blocks.
-    return (
-      await mammoth.default.extractRawText({ arrayBuffer: bytes })
-    ).value.replace(/\n\n/g, "\n");
+    // One line per Word paragraph. Empty paragraphs stay as boundaries
+    // between experience blocks.
+    let text = "";
+    await mammoth.default.convertToHtml({ arrayBuffer: bytes }, {
+      convertImage: mammoth.default.images.imgElement(async () => ({ src: "" })),
+      transformDocument(document) {
+        text = wordText(document);
+        return document;
+      },
+    });
+    return text;
   }
   const pdf = await import("pdfjs-dist");
   // Run PDF.js inside this disposable worker with no CDN or external assets.
@@ -42,7 +49,7 @@ self.onmessage = async ({
 }: MessageEvent<File | "profile" | "experience">) => {
   try {
     if (data === "profile") {
-      const segment = segmentExperience(text);
+      const segment = segmentExperience(text, "", true);
       return self.postMessage({
         template: readTemplate(text, segment),
         hasWork: !!(segment.blocks.length || segment.tables.length || segment.assignments.length),

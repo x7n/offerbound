@@ -1,6 +1,7 @@
 import { maskContacts } from "./rolePrivacy.ts";
 import { listedRole, localWorkLine, segmentExperience } from "./template.ts";
 import { legacyHeader, legacySafe, legacyRole, competingPeriods, sectionBoundary, safeLine, localRoleHeading, safeRoleLine, roleInList, isAction, bullet, describe, hasInlineClaim, hasRole, continuesBullet, metadataOnly, narrative, startsRole } from "./roles.ts";
+import { dutyLabel, present as hasHan } from "./chinese.ts";
 import { z } from "zod";
 import { provider, providers, usage } from "../agents.ts";
 
@@ -433,6 +434,13 @@ export function savedRole(block: string) {
   return savedCitation(block).valid;
 }
 
+// A short topic can introduce a claim: "Reliability: Cut incidents by 40%."
+function labeledClaim(line: string) {
+  const match = line.replace(bullet, "").match(/^([^:：\n]{1,40})[:：]\s*([^:：]+)$/);
+  return !!match && (bullet.test(line) || dutyLabel.test(match[1].trim())) &&
+    (hasHan.test(match[1]) || !isAction(match[1])) && !hasRole(match[1]) && !hasRole(match[2]) && !metadataOnly(match[2]) && narrative(match[2]);
+}
+
 function roleStructure(header: string, body: string[]) {
   if (!header.trim() || !body.length || !body[0].trim()) return false;
   const headings = header.split("\n");
@@ -446,7 +454,7 @@ function roleStructure(header: string, body: string[]) {
         (body.length === 1 ||
           bullet.test(line) ||
           (structured && narrative(line))) &&
-        (!/[:：]|\s[-–]\s/.test(line.replace(bullet, "")) ||
+        (!/[:：]|\s[-–]\s/.test(line.replace(bullet, "")) || (structured && labeledClaim(line)) ||
           (bullet.test(line) && structured && isAction(line.replace(bullet, "")) &&
             !/[:：].+/.test(line) && !line.split(/\s[-–]\s/).some(hasRole))),
     )

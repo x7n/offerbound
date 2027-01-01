@@ -38,6 +38,7 @@ const content = z.object({
   template: template.pick({
     name: true, email: true, phone: true, location: true, authorization: true,
     links: true, custom: true, summary: true, skills: true, education: true, schools: true, sections: true,
+    layout: true,
   }),
   companies: z.array(z.object({ id: z.uuid(), employer: text, roles: z.array(job) })),
   tailoredFrom: z.object({ openingId: z.uuid(), resumeId, versionId: z.uuid(), label: text.min(1) }).optional(),
