@@ -1,9 +1,11 @@
 import { openDB } from "idb";
+import Link from "next/link";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { z } from "zod";
 import { receipt } from "./agents";
 import { useLocalDate } from "./LocalDate";
 import type { Plan } from "./plan";
+import { targetUrl } from "./readiness";
 import {
   combine, localDay, report, savedUsage, shiftDay, usageLog,
   type Grouping, type SavedReceipt, type UsageLog, type UsageReport,
@@ -88,6 +90,57 @@ function money(value: number | undefined) {
 function TokenCount({ value }: { value: number | undefined }) {
   return value === undefined ? "Unknown" :
     <span title={number.format(value)} aria-label={number.format(value)}>{compact.format(value)}</span>;
+}
+
+type FloatingUsage = UsageReport["floating"];
+const chatColumns = [
+  ["count", "AI calls"], ["input", "Input tokens"], ["cached", "Cached input"], ["output", "Output tokens"],
+] as const;
+
+type ChatMeasureKey = typeof chatColumns[number][0];
+
+function ChatMeasure({ row, measure }: { row: Pick<FloatingUsage, ChatMeasureKey>; measure: ChatMeasureKey }) {
+  return measure === "count" ? number.format(row.count) : <TokenCount value={row[measure]} />;
+}
+
+function ChatBreakdown({ label, dimension, rows, name }: {
+  label: string;
+  dimension: string;
+  rows: FloatingUsage["companies"];
+  name: (key?: string) => ReactNode;
+}) {
+  return <div className="usage-values usage-chat-values" role="region" aria-label={label} tabIndex={0}>
+    <table>
+      <caption>{label}</caption>
+      <thead><tr>
+        <th scope="col">{dimension}</th>
+        {chatColumns.map(([key, title]) => <th key={key} scope="col">{title}</th>)}
+      </tr></thead>
+      <tbody>{rows.map(row => <tr key={row.key ?? ""}>
+        <th scope="row">{name(row.key)}</th>
+        {chatColumns.map(([measure]) => <td key={measure}><ChatMeasure row={row} measure={measure} /></td>)}
+      </tr>)}</tbody>
+    </table>
+  </div>;
+}
+
+function FloatingUsageReport({ data, companies }: { data: FloatingUsage; companies: Plan["companies"] }) {
+  return <section className="usage-chat" aria-labelledby="usage-chat-title">
+    <h3 id="usage-chat-title">Floating Bot usage</h3>
+    <dl className="usage-summary">
+      {chatColumns.map(([measure, label]) => <div key={measure}>
+        <dt>{label}</dt><dd><ChatMeasure row={data} measure={measure} /></dd>
+      </div>)}
+    </dl>
+    <p className="usage-muted">Input includes prior messages read by the model. Cached input is part of input. Counts reflect reported usage.</p>
+    <ChatBreakdown label="By company" dimension="Company" rows={data.companies} name={id => {
+      const company = companies.find(company => company.id === id);
+      return company ? <Link href={targetUrl(company)} prefetch={false}>{company.name}</Link> :
+        id ? "Company unavailable" : "No company";
+    }} />
+    <ChatBreakdown label="By interview question type" dimension="Question type"
+      rows={data.questions} name={type => type ?? "No question type"} />
+  </section>;
 }
 
 const periods = { "7": "Last 7 days", "14": "Last 14 days", "30": "Last 30 days" };
@@ -355,6 +408,7 @@ export function AgentUsage({ plan, children }: { plan: Plan; children: ReactNode
         <UsageRanking key={grouping} data={data} grouping={grouping} />
         <p className="usage-muted">Run counts and cost per run are unavailable when usage records don’t include run information.</p>
         <DailySpend key={first + last} days={data.days} />
+        {!!data.floating.count && <FloatingUsageReport data={data.floating} companies={plan.companies} />}
       </> : <div className="usage-empty">
         <strong>{entries?.length ? "No usage in this date range" : "No usage history"}</strong>
         <p>{entries?.length ? "Choose a different date range." : "Usage appears after a recorded evaluation."}</p>

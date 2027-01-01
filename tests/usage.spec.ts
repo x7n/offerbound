@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
+import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Page } from "@playwright/test";
 import type { Receipt } from "../agents";
 import { estimate, rates, tokens } from "../prices";
@@ -10,6 +11,18 @@ import { expectControlEdge } from "./controlEdge";
 
 const sol = "gpt-6.2-sol";
 const sonnet = "claude-sonnet-5-6";
+
+async function startUsageServer(home: string, port: string) {
+  const server = spawn(process.execPath, ["--experimental-strip-types", "local/server.ts"], {
+    env: { HOME: home, PORT: port, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1" },
+    stdio: ["ignore", "pipe", "inherit"],
+  });
+  const closed = once(server, "close");
+  for await (const line of createInterface({ input: server.stdout }))
+    if (line === "Offerbound local agents at http://127.0.0.1:" + port)
+      return async () => { server.kill("SIGTERM"); await closed; };
+  throw Error("Local usage server exited before startup.");
+}
 
 function at(day: string, time = "12:00") {
   return new Date(day + "T" + time).getTime();
@@ -100,16 +113,7 @@ ${claude}
 RESULT
 `, { mode: 0o700 });
   await writeFile(join(bin, "codex"), "#!/bin/sh\ncat >/dev/null\nexit 1\n", { mode: 0o700 });
-  async function start() {
-    const server = spawn(process.execPath, ["--experimental-strip-types", "local/server.ts"], {
-      env: { HOME: home, PORT: port, NODE_ENV: "production", NEXT_TELEMETRY_DISABLED: "1" },
-      stdio: ["ignore", "pipe", "inherit"],
-    });
-    const closed = once(server, "close");
-    for await (const line of createInterface({ input: server.stdout }))
-      if (line === "Offerbound local agents at " + origin) break;
-    return async () => { server.kill("SIGTERM"); await closed; };
-  }
+  const start = () => startUsageServer(home, port);
   const headers = { origin, "sec-fetch-site": "same-origin" };
   const post = (path: string, data: unknown, options = {}) =>
     request.post(origin + path, { headers: { ...headers, "Content-Type": "application/json" }, data: JSON.stringify(data), ...options });
@@ -181,6 +185,116 @@ RESULT
   } finally {
     await stop();
   }
+});
+
+test("Settings attributes Floating Bot requests by send context across a restored conversation", async ({ page, request }, info) => {
+  const home = info.outputPath("home");
+  const port = String(15920 + info.workerIndex);
+  const origin = "http://127.0.0.1:" + port;
+  const directory = join(home, ".offerbound", port);
+  const bin = join(home, ".local", "bin");
+  await mkdir(directory, { recursive: true });
+  await mkdir(bin, { recursive: true });
+  const file = join(directory, "usage.sqlite");
+  const legacy = new DatabaseSync(file);
+  legacy.exec(`
+    CREATE TABLE requests (
+      id INTEGER PRIMARY KEY, time INTEGER NOT NULL, feature TEXT NOT NULL,
+      provider TEXT NOT NULL, model TEXT NOT NULL,
+      input INTEGER, output INTEGER, cache_read INTEGER, cache_write INTEGER,
+      cost REAL, rate TEXT
+    );
+    INSERT INTO requests (time, feature, provider, model, input, output)
+    VALUES (${Date.now()}, 'resume', 'codex', '${sol}', 2, 3);
+  `);
+  legacy.close();
+
+  const reply = (text: string, input: number) => JSON.stringify({
+    type: "result", subtype: "success", is_error: false,
+    structured_output: { text, rewrite: false, citations: [] },
+    usage: { input_tokens: input, output_tokens: 3, cache_read_input_tokens: 40, cache_creation_input_tokens: 5 },
+    total_cost_usd: 0.04, modelUsage: { [sonnet]: {} },
+  });
+  await writeFile(join(bin, "claude"), `#!/bin/sh
+input=$(cat)
+case "$input" in
+  *"Private second message"*"Private first message"*) printf '%s\\n' '${reply("Private second reply", 36)}' ;;
+  *"Private second message"*) exit 1 ;;
+  *) printf '%s\\n' '${reply("Private first reply", 16)}' ;;
+esac
+`, { mode: 0o700 });
+  const companies = [
+    { name: "Private Cedar Labs", type: "Behavioral" },
+    { name: "Private Juniper Labs", type: "System design" },
+  ].map(({ name, type }) => ({
+    id: crypto.randomUUID(), name,
+    questions: [{ id: crypto.randomUUID(), type, roles: [], detail: "", text: "Private " + type + " prompt" }],
+  }));
+  await page.addInitScript(({ companies, engine }) => {
+    if (localStorage.getItem("offerbound.plan.v2")) return;
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+      companies, selected: companies[0].id, attempts: [], connections: ["claude"], defaultProfile: "claude",
+      profiles: [{ id: "claude", provider: "claude", engine, name: "Claude" }],
+      tests: [{ id: crypto.randomUUID(), date: new Date().toISOString(), provider: "claude", engine,
+        outcome: "Completed", usage: {} }],
+    }));
+  }, { companies, engine: sonnet });
+  const stop = await startUsageServer(home, port);
+  try {
+    const panel = page.getByRole("dialog", { name: "Floating Bot" });
+    for (const [index, company] of companies.entries()) {
+      const turn = index ? "second" : "first";
+      await page.goto(origin + "/targets?company=" + company.id + "&view=Questions&answer=" + company.questions[0].id);
+      await page.getByRole("button", { name: "Floating Bot", exact: true }).click();
+      if (index) await expect(panel.getByText("Private first reply")).toBeVisible();
+      await panel.getByRole("textbox", { name: "Message" }).fill("Private " + turn + " message");
+      await panel.getByRole("button", { name: "Send", exact: true }).click();
+      await expect(panel.getByText("Private " + turn + " reply", { exact: true })).toBeVisible();
+    }
+    await page.reload();
+    await page.getByRole("button", { name: "Floating Bot", exact: true }).click();
+    await expect(panel.getByText("Private second reply")).toBeVisible();
+    await page.goto(origin + "/agents");
+    const usage = page.getByRole("region", { name: "AI usage" });
+    const floating = usage.getByRole("region", { name: "Floating Bot usage" });
+    await expect(usage.locator(".usage-summary").first().getByRole("definition")).toHaveText(["$0.08", "153", "3"]);
+    await expect(floating.getByRole("definition")).toHaveText(["2", "142", "80", "6"]);
+    const company = floating.getByRole("table", { name: "By company" });
+    const question = floating.getByRole("table", { name: "By interview question type" });
+    await expect(company.getByRole("row", { name: /Private Cedar Labs/ }).getByRole("cell")).toHaveText(["1", "61", "40", "3"]);
+    await expect(question.getByRole("row", { name: /System design/ }).getByRole("cell")).toHaveText(["1", "81", "40", "3"]);
+    const range = usage.getByRole("combobox", { name: "Date range" });
+    await range.selectOption("Last month");
+    await expect(company).toHaveCount(0);
+    await expect(question).toHaveCount(0);
+    await range.selectOption("This month");
+    await floating.screenshot({ path: info.outputPath("floating-usage.png") });
+    await company.getByRole("link", { name: companies[1].name }).click();
+    await expect(page).toHaveURL(origin + "/targets?company=" + companies[1].id);
+    const resume = await request.post(origin + "/local-chat", {
+      headers: { origin, "sec-fetch-site": "same-origin" },
+      data: {
+        provider: "claude", engine: sonnet,
+        chat: { context: { page: "Resume Studio", resume: true }, message: "Check this",
+          excerpt: "Private résumé text", previous: [] },
+      },
+    });
+    expect(resume.ok()).toBe(true);
+    expect(await readFile(file, "latin1")).not.toContain("Private");
+  } finally {
+    await stop();
+  }
+});
+
+test("Floating Bot usage shows Codex cached input as a subset", async ({ page }) => {
+  const usage = await open(page, [
+    row("2026-12-31", "floating", "codex", sol, { input: 100, output: 10, cacheRead: 60 }),
+    row("2026-12-31", "floating", "codex", sol, { input: 20, output: 5 }),
+  ]);
+  await expect(usage.locator(".usage-summary").first().getByRole("definition")).toHaveText(["Unknown", "135", "2"]);
+  const floating = usage.getByRole("region", { name: "Floating Bot usage" });
+  await expect(floating.getByRole("definition")).toHaveText(["2", "120", "60", "15"]);
+  await expect(floating.getByRole("row", { name: /No company/ }).getByRole("cell")).toHaveText(["2", "120", "60", "15"]);
 });
 
 test("Settings ranks known workflow spend and opens the selected day", async ({ page }, info) => {

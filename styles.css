@@ -1083,6 +1083,13 @@ span.agent-chip { background: var(--inset); border-color: var(--line); }
 .usage-values thead { position: sticky; top: 0; background: var(--panel); }
 .usage-values tr[data-selected] { background: var(--accent-bg); }
 .usage-values tr:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
+.usage-chat { margin-top: 24px; }
+.usage-chat .usage-summary { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.usage-chat .usage-summary > div { display: flex; flex-direction: column; justify-content: space-between; }
+.usage-chat-values { margin-top: 16px; }
+.usage-chat-values caption { text-align: left; font-weight: 600; padding-bottom: 6px; }
+.usage-chat-values th:first-child { white-space: normal; overflow-wrap: anywhere; }
+.usage-chat-values th { vertical-align: bottom; }
 .usage-history button:not(.usage-confirm) {
   color: var(--danger);
   background: var(--raised);

@@ -1,7 +1,9 @@
 import { z } from "zod";
 import { provider, providers } from "../agents.ts";
+import { questionTypes } from "../processDraft.ts";
 
 const short = z.string().trim().min(1).max(300);
+export const chatQuestionType = z.enum([...questionTypes, "Practice"]);
 export const messageLimit = 2000;
 export const excerptLimit = 4000;
 export const chatContext = z.strictObject({

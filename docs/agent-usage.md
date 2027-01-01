@@ -1,22 +1,34 @@
 # AI usage
 
-**Settings > AI usage** shows how much the connected agents were used by
-three features: resume evaluation, behavioral answer evaluation and system
-design evaluation. It defaults to This month in the device’s time zone. Spend
+**Settings > AI usage** shows how much the connected agents were used for
+resume evaluation, behavioral answer evaluation, system design evaluation
+and Floating Bot chat. It defaults to This month in the device’s time zone. Spend
 by workflow ranks known costs and can also group by agent or model. Open a row
 for input and output tokens, AI calls and incomplete cost calls. Run counts and
 cost per run display dashes because the existing records have no run IDs.
 Select a day in the Daily spend chart to open Daily values at that date.
 
+Floating Bot usage shows calls, input, cached input and output for the
+selected dates. Company and question type each group the same calls, so
+a call in both tables counts once in the overall totals. Company links
+use the current company name and open the matching company page.
+The ledger retains usage for a deleted company and shows it as unavailable.
+Input includes any prior messages the agent read. Cached input shows cache
+reads as part of input, and Claude Code input also includes cache writes.
+
 ## What is recorded
 
 `npm run local` sends every agent request through one place in
-[the server](../local/server.ts). When an evaluation ends, fails or is
+[the server](../local/server.ts). When a metered request ends, fails or is
 canceled, the server adds one row to `~/.offerbound/<port>/usage.sqlite`.
 
 - A row holds the start time, feature, agent, requested model, token counts,
   estimated cost and the price version used. Prompts, answers, resume text,
   names and results are never written.
+- A Floating Bot row can also hold the company ID and interview question
+  type from the current page context sent with that message. Prior messages
+  can contribute to provider-reported tokens. They supply no attribution.
+  Restoring a conversation does not write a usage row.
 - Resume evaluation includes the review that follows a scan, manual resume
   reviews and the check before applying a rewrite.
 - Resume scans, imports, rewrites, fit checks, interview process drafts,
@@ -32,7 +44,7 @@ saved receipts alone and says so.
 
 Clear usage history in the separate Usage history section requires confirmation
 and an available local server. It clears the ledger across all dates, including
-usage from evaluations already running when you clear it. The browser stores
+usage from requests already running when you clear it. The browser stores
 a cutoff so older evaluation receipts do not repopulate this report in that
 browser. The saved evaluations and receipts remain available
 in their original workflows.
@@ -88,10 +100,11 @@ Update this page as well.
 
 [Tests](../tests/usage.spec.ts) run the local server with substitute command-line
 programs and check ranking, chart navigation, both themes, dense fixtures,
-and clearing and reloading history. Visual checks cover 320px, 768px, and
-1280px. Verification uses synthetic agent responses and usage. The full No
-Mistakes run is deferred to the coordinator’s combined-main check after the
-batch merges.
+clearing and reloading history, and changing company and question context
+in one Floating Bot conversation on a migrated ledger. Visual checks cover
+320px, 768px, and 1280px. Verification uses synthetic agent responses and
+usage. The full No Mistakes run is deferred to the coordinator’s
+combined-main check after the batch merges.
 
 The approved dashboard revision of [issue #114](https://github.com/x7n/offerbound/issues/114)
 uses the existing records. Expanded workflow coverage, retry and run attribution,

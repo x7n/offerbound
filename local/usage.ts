@@ -2,14 +2,16 @@ import { DatabaseSync } from "node:sqlite";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { Receipt } from "../agents.ts";
+import { chatQuestionType } from "../floating/protocol.ts";
 import { estimate } from "../prices.ts";
 import type { run } from "./runtime.ts";
 
 type Request = Parameters<typeof run>[0];
 
-// Only named evaluation features are recorded. Add a kind here and a label in
+// Only named features are recorded. Add a kind here and a label in
 // ../usage.ts to report another one.
 export function featureOf(input: Request) {
+  if ("chat" in input) return "floating";
   const task = "task" in input ? input.task : "coach" in input ? input.coach : undefined;
   switch (task?.kind) {
     case "evaluate":
@@ -37,11 +39,25 @@ export function usageLedger(directory: string, now = Date.now) {
       cost REAL, rate TEXT
     );
   `);
+  // Upgrade existing ledgers in place before preparing statements.
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const columns = db.prepare("PRAGMA table_info(requests)").all();
+    if (!columns.some(column => column.name === "company_id"))
+      db.exec("ALTER TABLE requests ADD COLUMN company_id TEXT");
+    if (!columns.some(column => column.name === "question_type"))
+      db.exec("ALTER TABLE requests ADD COLUMN question_type TEXT");
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    db.close();
+    throw error;
+  }
   db.prepare("INSERT OR IGNORE INTO started VALUES (1, ?)").run(now());
   const since = Number(db.prepare("SELECT time FROM started").get()!.time);
   const add = db.prepare(`INSERT INTO requests
-    (time, feature, provider, model, input, output, cache_read, cache_write, cost, rate)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+    (time, feature, provider, model, input, output, cache_read, cache_write, cost, rate, company_id, question_type)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   const all = db.prepare("SELECT * FROM requests ORDER BY id");
   return {
     record(input: Request, time: number, usage: Receipt["usage"] = {}) {
@@ -49,9 +65,11 @@ export function usageLedger(directory: string, now = Date.now) {
       if (!feature) return;
       const { provider, engine } = input;
       const price = estimate(provider, engine, usage, time);
+      const context = "chat" in input ? input.chat.context : undefined;
+      const questionType = chatQuestionType.safeParse(context?.question?.type).data;
       add.run(time, feature, provider, engine,
         usage.input ?? null, usage.output ?? null, usage.cacheRead ?? null, usage.cacheWrite ?? null,
-        price?.cost ?? null, price?.rate ?? null);
+        price?.cost ?? null, price?.rate ?? null, context?.company?.id ?? null, questionType ?? null);
     },
     read() {
       return {
@@ -63,6 +81,7 @@ export function usageLedger(directory: string, now = Date.now) {
             cacheRead: optional(row.cache_read), cacheWrite: optional(row.cache_write),
           },
           cost: optional(row.cost), rate: row.rate ?? undefined,
+          companyId: row.company_id ?? undefined, questionType: row.question_type ?? undefined,
         })),
       };
     },
