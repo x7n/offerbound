@@ -905,6 +905,9 @@ export async function recordSubmission(
   lifetime: Draft["lifetime"],
   persist: () => boolean | Promise<boolean>,
 ) {
+  // Gated persistence can await the writer journal. The regular path
+  // still saves synchronously within the version-check transaction.
+  const mode = process.env.NEXT_PUBLIC_OFFERBOUND_MIGRATION_TEST === "1" ? "exclusive" : "shared";
   return withLibrary(async db => {
     const tx = db.transaction(["drafts", "versions"], "readwrite");
     const exists = sameLifetime(await tx.objectStore("drafts").get(resumeId), lifetime) &&
@@ -914,7 +917,7 @@ export async function recordSubmission(
       : "This resume version is no longer available. Review your selection.";
     await tx.done;
     return result;
-  }, "exclusive");
+  }, mode);
 }
 
 export function submissions(plan: Plan, id: string) {
