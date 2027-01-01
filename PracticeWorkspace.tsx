@@ -1,3 +1,6 @@
+import CompanyMark from "./CompanyMark";
+import { CatalogFields } from "./CatalogFields";
+import { mapResponses } from "./catalog/practice";
 import styles from "./Answer.module.css";
 import { attached, attributedFields, behaviorScores, behaviorSnapshot, compose, copyDraft, evaluationScope, overall, pinDrafts, practiceTarget, restartDraft, rewrittenParts, submitted, type Level } from "./answer";
 import { level, type Report } from "./design";
@@ -119,7 +122,7 @@ function Reports({ session: s }: { session: Session }) {
               <Evidence card={c} index={i} />
             </div>
           ))}
-          {e.complete && !e.findings.some((c) => c.signal) && (
+          {!s.question.catalog && e.complete && !e.findings.some((c) => c.signal) && (
             <p>No documented company signal.</p>
           )}
           {s.changes
@@ -171,7 +174,8 @@ export function SessionHistory({
       </small>
       <p className="response">{s.question.text}</p>
       <p className="response">{s.question.detail}</p>
-      {s.parts ? s.parts.map((part, i) => <div key={i}>
+      {s.question.catalog ? <CatalogFields catalog={s.question.catalog} responses={s.catalogResponses ?? {}}
+        locked update={() => {}} /> : s.parts ? s.parts.map((part, i) => <div key={i}>
         <strong>{["Situation", "Behavior", "Impact"][i]}</strong>
         <p className="response">{part}</p>
       </div>) : <p className="response">{s.answer}</p>}
@@ -368,7 +372,7 @@ export function PracticeWorkspace({
         Restart from this version
       </button>}
     </>),
-    picker: busy => <label>Target level
+    picker: busy => s.question.catalog ? null : <label>Target level
       <select disabled={busy || unsaved || conflict} value={s.practiceLevel ?? ""}
         onChange={e => switchDraft(e.target.value ? level.parse(e.target.value) : undefined)}>
         <option disabled={!unassigned} value="">{unassigned ? "Unassigned draft" : "Choose"}</option>
@@ -386,7 +390,7 @@ function practiceText(s: Session) {
   const source =
     q.type === "System design"
       ? "System design"
-      : (s.origin?.label ?? (s.story ? "Private story" : "Written response"));
+      : (q.catalog?.type.name ?? s.origin?.label ?? (s.story ? "Private story" : "Written response"));
   return { question, source };
 }
 
@@ -536,19 +540,23 @@ function BehavioralPractice({
   const controller = useRef<AbortController | null>(null);
   useEffect(() => () => controller.current?.abort(), []);
   const busy = active !== undefined;
-  const checks: Check[] = anchors(q, role, s.practiceLevel);
+  const catalog = q.catalog;
+  const mapped = catalog && mapResponses(catalog, s.catalogResponses ?? {});
+  const incomplete = !!mapped?.missing.length;
+  const selectedRubric = catalog?.rubric.version ?? rubricVersion;
+  const checks: Check[] = catalog ? [...catalog.rubric.criteria] : anchors(q, role, s.practiceLevel);
   const coreCount = checks.length;
-  for (const { signal, expectation } of company ? documentedSignals(company) : []) {
+  for (const { signal, expectation } of company && !catalog ? documentedSignals(company) : []) {
     checks.push({
       signal,
       name: signal.name,
       expectation: signalExpectation(expectation),
     });
   }
-  const runbook = company?.runbookVersion ?? 1;
+  const runbook = catalog ? 1 : company?.runbookVersion ?? 1;
   const identity = {
     target: target(company, s), practiceLevel: s.practiceLevel,
-    revision: s.revision, runbook, rubric: rubricVersion,
+    revision: s.revision, runbook, rubric: selectedRubric,
   };
   const scope = evaluationScope(identity);
   const current = activeEvaluation(s, scope);
@@ -611,7 +619,7 @@ function BehavioralPractice({
       controller.current ||
       consent !== approved ||
       conflict ||
-      unsaved
+      unsaved || incomplete
     )
       return;
     const workspace = readWorkspace();
@@ -782,7 +790,9 @@ function BehavioralPractice({
       <div className={styles.work}>
       <div className={styles.sheet}>
         <h3>Your answer</h3>
-        {(["Situation", "Behavior", "Impact"] as const).map((name, i) => (
+        {catalog ? <CatalogFields catalog={catalog} responses={s.catalogResponses ?? {}} locked={busy || conflict}
+          update={responses => edit(mapResponses(catalog, responses).answer, { catalogResponses: responses })} /> :
+          (["Situation", "Behavior", "Impact"] as const).map((name, i) => (
           <AnswerField key={name} name={name} index={i} value={parts[i]} s={s}
             busy={busy} conflict={conflict} update={(value, patch) => {
               const next: NonNullable<Session["parts"]> = [...parts];
@@ -791,7 +801,7 @@ function BehavioralPractice({
               else edit(compose(next), { ...patch, parts: next });
             }} />
         ))}
-        {q.type === "Behavioral" && !s.answer.trim() && !disabled && (
+        {!catalog && q.type === "Behavioral" && !s.answer.trim() && !disabled && (
           <StoryPicker
             onConfirm={(story, origin) => edit(story, { story, origin })}
           />
@@ -829,14 +839,15 @@ function BehavioralPractice({
             {tasks.map((t, i) => <p className="response" key={i}>{t.expectation}</p>)}
           </details>
         </div>}
+        {incomplete && <p>Complete required inputs: {mapped?.missing.join(", ")}.</p>}
         <div className="actions">
           {/* The first click authorizes one run. Ignore the rest of a double click,
               even if the request fails before the second click arrives. */}
           {evaluating && <button className="main" aria-describedby={agent && "evaluation-disclosure"}
-            disabled={disabled || !canSend || !s.practiceLevel}
+            disabled={disabled || incomplete || !canSend || !s.practiceLevel}
             onClick={e => { if (e.detail < 2) void send(consent); }}>Evaluate answer</button>}
           <button
-            disabled={disabled || !s.answer.trim() || !s.practiceLevel}
+            disabled={disabled || incomplete || !s.answer.trim() || !s.practiceLevel}
             onClick={() => {
               if (
                 save({ ...s, finished: date }, current)
@@ -860,7 +871,13 @@ function BehavioralPractice({
         </small>
       </div>
       <aside className={styles.guide}>
-        <div><h3>Practice target</h3>{picker(busy)}<small>{hint}</small></div>
+        {catalog ? <div>
+          {catalog.company && <p className="actions"><CompanyMark company={{ name: catalog.company.name }}
+            bundled={catalog.company.logo ?? null} />{catalog.company.name}</p>}
+          <h3>{catalog.general ? "General criteria" : "Catalog criteria"}</h3>
+          <p>Catalog v{catalog.catalogVersion} · Format v{catalog.format.version} · Rubric v{selectedRubric}</p>
+          <a href={catalog.question.source.url}>Question source and provenance</a>
+        </div> : <div><h3>Practice target</h3>{picker(busy)}<small>{hint}</small></div>}
         <div><h3>Mapped categories</h3>
           {checks.slice(0, coreCount).map(check => <details key={check.name}>
             <summary>{check.name}</summary><p>{check.expectation}</p>
@@ -868,16 +885,16 @@ function BehavioralPractice({
           </details>)}
           <details><summary>Scoring rubric</summary>
             <p>1 · Below bar<br/>2 · Insufficient evidence<br/>3 · Meets bar</p>
-            <small>Overall is the {weights ? "weighted " : ""}mean of category scores. Company signals are reviewed separately.</small>
+            <small>Overall is the {weights ? "weighted " : ""}mean of category scores.{!catalog && " Company signals are reviewed separately."}</small>
           </details>
         </div>
       </aside>
       </div>
       {q.type === "Behavioral" && (
         <>
-          <h2>Behavioral evaluation</h2>
+          <h2>{catalog ? "Design evaluation" : "Behavioral evaluation"}</h2>
           <small>
-            Core rubric v{rubricVersion} · Runbook v{runbook} · Response{" "}
+            Core rubric v{selectedRubric} · Runbook v{runbook} · Response{" "}
             {s.revision}
           </small>
           {stale && (
@@ -929,7 +946,7 @@ function BehavioralPractice({
                   )}
                   <p className="response">{check.expectation}</p>
                   {card && <Evidence card={card} index={i} />}
-                  {card?.feedback && !busy && index === undefined && (
+                  {!catalog && card?.feedback && !busy && index === undefined && (
                     <button
                       onClick={() => {
                         reset();

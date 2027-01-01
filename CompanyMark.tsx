@@ -50,16 +50,18 @@ const marks = new Map<string, "light" | "dark" | undefined>([
 // Thin wordmarks fill more of the tile to stay readable at 32 px.
 const wordmarks = new Set(["amd", "coinbase", "intuit", "uber", "zoom"]);
 
-function companyLogo({ name, logo }: Company) {
+function companyLogo({ name, logo }: Pick<Company, "name" | "logo">, bundled?: string | null) {
   if (logo) return { src: logo, wide: false };
   // Match the whole name only, so "Airbnb Labs" never borrows Airbnb's mark.
-  const key = normalizeName(name).toLowerCase();
+  const key = bundled === undefined ? normalizeName(name).toLowerCase() : bundled ?? "";
   if (marks.has(key)) return { src: "/logos/" + key + ".svg", plain: marks.get(key), wide: wordmarks.has(key) };
 }
 
-export default function CompanyMark({ company, large }: { company: Company; large?: boolean }) {
+export default function CompanyMark({ company, large, bundled }: {
+  company: Pick<Company, "name" | "logo">; large?: boolean; bundled?: string | null;
+}) {
   const [failed, setFailed] = useState<string>();
-  const found = companyLogo(company);
+  const found = companyLogo(company, bundled);
   const logo = found?.src === failed ? undefined : found;
   return (
     <span aria-hidden="true" className={styles.tile} data-large={large} data-initials={!logo}>

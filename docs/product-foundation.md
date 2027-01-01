@@ -126,12 +126,11 @@ Postgres and file storage. Enforce candidate isolation on records and files.
 Route app-initiated AI calls through one module for consistent evidence
 selection, approval and usage handling.
 
-Maintain the public catalog in a separate GitHub repository as small,
-PR-reviewed YAML files. Consume the latest released catalog and retain the
-version referenced by historical work. Public content can include reusable
-questions and rubrics. Goals, targets, job activity, resumes, answers,
-evaluations, usage and progress stay private. No candidate activity writes back
-to the catalog.
+Maintain the [versioned public JSON catalog](public-catalog.md) in the
+Offerbound repository. Retain the versions referenced by historical work.
+Public content can include reusable questions and rubrics. Goals, targets,
+job activity, resumes, answers, evaluations, usage and progress stay private.
+Candidate activity never writes back to the catalog.
 
 Accept pasted postings first. Later board watching can use supported Greenhouse,
 Lever and Ashby feeds. Keep discovery separate from applying.

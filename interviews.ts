@@ -1,3 +1,4 @@
+import { snapshot } from "./catalog/contract";
 import { Temporal } from "@js-temporal/polyfill";
 import { categoryLabels, scoringNames } from "./runbook";
 import { design, focus, level } from "./design";
@@ -61,6 +62,7 @@ export const legacyPrompt = z.object({
 export const prompt = legacyPrompt.extend({
   type: z.enum(questionTypes),
   source: z.string().optional(),
+  catalog: snapshot.optional(),
   tags: z.array(z.object({ id: z.uuid(), label: name })).optional(),
   weights: z.partialRecord(level, z.record(z.string(), z.number().positive().max(100))).optional(),
 }).refine(q => {
@@ -107,6 +109,7 @@ export const session = z.object({
   id: z.uuid(),
   question: prompt,
   design: design.optional(),
+  catalogResponses: z.record(z.string(), z.union([z.string(), z.array(z.string())])).optional(),
   role: z.uuid().optional(),
   round: z.uuid().optional(),
   label: name,

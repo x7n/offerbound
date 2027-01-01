@@ -1,3 +1,4 @@
+import { catalogPrompts } from "./catalog/practice";
 import { ReferenceSettings } from "./ReferenceSettings";
 import { DesignFocus } from "./DesignFocus";
 import { BankList, bankFilters, bankPage, noFilters, type BankNotice, type BankQuery } from "./BankList";
@@ -286,6 +287,7 @@ export function questionView(
   const requestedCategory = String(query.category ?? "");
   const label = round && target ? roundLabel(target, round) : "Standalone";
   const entries = questionBank(plan, company);
+  const catalog = global && !round ? catalogPrompts(company, target) : [];
   // Two independent backups may contain different IDs for the same tag.
   // Match by label across imports, but keep the original IDs when editing.
   const tags = new Map<string, {id:string;label:string}>();
@@ -341,7 +343,9 @@ export function questionView(
       const saved = selected && sessions?.find(s => s.id === selected && !s.finished &&
         s.question.id === query.answer && s.role === (chosen || undefined) && s.round === round?.id);
       if (saved) return saved;
-      const entry = visible.find(e => e.question.id === query.answer);
+      const publicQuestion = catalog.find(q => q.id === query.answer);
+      const entry = visible.find(e => e.question.id === query.answer) ??
+        (publicQuestion && { question: publicQuestion, owner: company });
       if (!entry) return;
       const { question, owner } = entry;
       if (!company && chosen && (owner !== context || !question.roles.includes(chosen))) return;
@@ -355,17 +359,18 @@ export function questionView(
     return { open, selectionKey };
   }
   return { global, target, round, role, type, requestedCategory, label, tags, labelsById, bank,
-    snapshots, filters, filterTag, category, inCategory, companyWide, visible, drafts, context, resolve };
+    snapshots, filters, filterTag, category, inCategory, companyWide, visible, drafts, context, resolve, catalog };
 }
 
 export function Questions({ company, plan, save, update, triggerOnly, origin, bankView, entry }: BankProps) {
   const router = useRouter();
   const { query, pathname } = router;
   const { global, target, round, role, type, requestedCategory, label, tags, labelsById, bank,
-    snapshots, filters, filterTag, category, inCategory, companyWide, visible, drafts, context, resolve } =
+    snapshots, filters, filterTag, category, inCategory, companyWide, visible, drafts, context, resolve, catalog } =
     bankView ?? questionView(plan, company, router);
   const [{ open, selectionKey }] = useState(() => entry ?? resolve());
-  const visibleIds = new Set(visible.map(({ question }) => question.id));
+  const shownCatalog = catalog.filter(q => (!type || type === q.catalog?.type.name) && !category);
+  const visibleIds = new Set([...visible.map(({ question }) => question.id), ...shownCatalog.map(q => q.id)]);
   // Keep typed text until its own navigation settles, so a slower earlier
   // update cannot replace newer keystrokes.
   const [typed, setTyped] = useState<string>();
@@ -476,7 +481,7 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
   }
   const words = search.toLowerCase().split(/\s+/);
   function inSearch(q: Prompt, owner?: Company) {
-    const text = searchable(q, owner);
+    const text = searchable(q, owner) + (q.catalog ? " " + q.catalog.type.name.toLowerCase() : "");
     return words.every(word => text.includes(word));
   }
   // Compare with the list before searching, so a question hidden only by the
@@ -484,11 +489,11 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
   const historical = (company ?? plan).sessions?.filter(s =>
     s.finished && !visibleIds.has(s.question.id) &&
     (!round || s.round === round.id) && (!role || role === s.role) &&
-    (!type || type === s.question.type) &&
+    (!type || type === (s.question.catalog?.type.name ?? s.question.type)) &&
     inCategory(s.question) && inSearch(s.question) && (!companyWide || !s.question.roles.length)) ?? [];
   const detached = drafts.filter(s =>
     (!role || s.role === role) &&
-    (!type || type === s.question.type) &&
+    (!type || type === (s.question.catalog?.type.name ?? s.question.type)) &&
     inCategory(s.question) && inSearch(s.question) && (!companyWide || !s.question.roles.length) &&
     !visible.some(({ question }) => matchesDraft(s, scope(question))));
   function bankIndex(plan: Workspace["plan"], id: string, query: BankQuery) {
@@ -640,8 +645,11 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
   );
   if (global) {
     const context = [company?.name ?? "Independent practice", target && roleName(target)].filter(Boolean).join(" · ");
+    const catalogMatches = shownCatalog.filter(q => inSearch(q));
     return <BankList
       add={editor(company)}
+      catalogTypes={[...new Set(catalog.flatMap(q => q.catalog ? [q.catalog.type.name] : []))]}
+      hasCatalogResults={!!catalogMatches.length}
       rows={visible.filter(entry => inSearch(entry.question, entry.owner)).map(entry => ({
         ...record(entry), question: entry.question, ownerName: entry.owner?.name,
         roleNames: entry.owner?.roles.filter(r => entry.question.roles.includes(r.id)).map(roleName).join(" / "),
@@ -665,6 +673,17 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
         <summary>Other drafts ({detached.length})</summary>
         {detachedDrafts}
       </details>}
+      {!!catalogMatches.length && <section aria-label="Public catalog">
+        <h2>Public catalog</h2>
+        {catalogMatches.map(q => {
+          const { saved, history } = record({ question: q, original: q });
+          return <div key={q.id} className="record">
+            <small>{q.catalog?.type.name}</small>
+            <button id={"question-" + q.id} onClick={() => launch(q, saved)}>{saved ? "Resume " : ""}{q.text}</button>
+            {history}
+          </div>;
+        })}
+      </section>}
       {pastQuestions}
       <StarterHistory company={company} attempts={plan.attempts.filter(a =>
         a.company === (company?.id ?? null) && (!target || a.role === target.id))} />

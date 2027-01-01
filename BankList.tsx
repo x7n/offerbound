@@ -42,8 +42,10 @@ function pageNumbers(page: number, last: number) {
 }
 
 export function BankList({ add, rows, total, context, page: requested, turn, search, onSearch, company, type, category,
-  filters, companies, onFilter, clear, notice, view, restore, children }: {
+  filters, companies, onFilter, clear, notice, view, restore, children, catalogTypes, hasCatalogResults }: {
   add: ReactNode;
+  catalogTypes: string[];
+  hasCatalogResults: boolean;
   rows: Row[];
   total: number;
   context: string;
@@ -112,7 +114,7 @@ export function BankList({ add, rows, total, context, page: requested, turn, sea
             onChange={e => void onFilter({ type: e.target.value || undefined,
               ...(e.target.value && e.target.value !== "Behavioral" && { category: undefined }) })}>
             <option value="">All types</option>
-            {questionTypes.map(t => <option key={t}>{t}</option>)}
+            {[...new Set([...questionTypes, ...catalogTypes])].map(t => <option key={t}>{t}</option>)}
           </select>
         </label>
         <label>Company
@@ -202,7 +204,7 @@ export function BankList({ add, rows, total, context, page: requested, turn, sea
           </article>;
         })}
       </div>
-      {!rows.length && <div className={styles.empty}>
+      {!rows.length && !hasCatalogResults && <div className={styles.empty}>
         {total ? <>
           <strong>No questions match your search or filters.</strong>
           <p>Try another phrase or reset the list.</p>
