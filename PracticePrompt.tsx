@@ -33,7 +33,7 @@ export function PracticePrompt({ question, busy, unsaved, close, children }: {
         {unsaved ? "Discard local copy and return to questions" : "Back to questions"}
       </button>
       <div className={styles.heading + (design ? " " + styles.sticky : "")}>
-        <span className="cap">{question.type} · Question v{question.version ?? 1}</span>
+        <span className="cap">{question.catalog?.type.name ?? question.type} · Question v{question.version ?? 1}</span>
         <div className={styles.line}>
           <h2 ref={heading} tabIndex={-1} className="response">{question.text}</h2>
           {design && detail && <button onClick={() => {

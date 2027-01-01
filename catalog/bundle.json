@@ -1,0 +1,260 @@
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "companies": [
+    {
+      "id": "tidepool-transit",
+      "version": 1,
+      "source": {
+        "category": "original",
+        "url": "https://github.com/x7n/offerbound/issues/121",
+        "attribution": "Original fictional Offerbound fixture authored for issue 121."
+      },
+      "name": "Tidepool Transit",
+      "aliases": [
+        "Tidepool"
+      ]
+    }
+  ],
+  "families": [
+    {
+      "id": "machine-learning",
+      "version": 1,
+      "source": {
+        "category": "original",
+        "url": "https://github.com/x7n/offerbound/issues/121",
+        "attribution": "Original fictional Offerbound fixture authored for issue 121."
+      },
+      "name": "Machine learning",
+      "levels": [
+        "junior",
+        "senior",
+        "staff"
+      ]
+    }
+  ],
+  "types": [
+    {
+      "id": "ml-design",
+      "version": 1,
+      "source": {
+        "category": "original",
+        "url": "https://github.com/x7n/offerbound/issues/121",
+        "attribution": "Original fictional Offerbound fixture authored for issue 121."
+      },
+      "name": "Machine Learning Design"
+    }
+  ],
+  "processes": [
+    {
+      "id": "tidepool-ml-interview",
+      "version": 1,
+      "source": {
+        "category": "original",
+        "url": "https://github.com/x7n/offerbound/issues/121",
+        "attribution": "Original fictional Offerbound fixture authored for issue 121."
+      },
+      "company": {
+        "id": "tidepool-transit",
+        "version": 1
+      },
+      "family": {
+        "id": "machine-learning",
+        "version": 1
+      },
+      "role": "Machine Learning Engineer",
+      "levelMappings": {
+        "Senior": "senior"
+      },
+      "rounds": [
+        {
+          "id": "forecasting",
+          "name": "Forecasting design",
+          "type": {
+            "id": "ml-design",
+            "version": 1
+          }
+        }
+      ]
+    }
+  ],
+  "formats": [
+    {
+      "id": "ml-design-workspace",
+      "version": 1,
+      "source": {
+        "category": "original",
+        "url": "https://github.com/x7n/offerbound/issues/121",
+        "attribution": "Original fictional Offerbound fixture authored for issue 121."
+      },
+      "type": {
+        "id": "ml-design",
+        "version": 1
+      },
+      "steps": [
+        {
+          "id": "frame",
+          "title": "Frame the problem",
+          "sections": [
+            {
+              "id": "objective",
+              "title": "Prediction objective",
+              "optional": false,
+              "fields": [
+                {
+                  "id": "target",
+                  "label": "Prediction target",
+                  "required": true,
+                  "kind": "short-text"
+                },
+                {
+                  "id": "metric",
+                  "label": "Primary metric",
+                  "required": true,
+                  "kind": "single-select",
+                  "options": [
+                    {
+                      "id": "mae",
+                      "label": "Mean absolute error"
+                    },
+                    {
+                      "id": "pinball",
+                      "label": "Quantile loss"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "id": "design",
+          "title": "Design the system",
+          "sections": [
+            {
+              "id": "architecture",
+              "title": "Training and serving",
+              "optional": false,
+              "fields": [
+                {
+                  "id": "strategy",
+                  "label": "Training and serving plan",
+                  "kind": "long-text",
+                  "required": true
+                },
+                {
+                  "id": "diagram",
+                  "label": "System diagram",
+                  "kind": "excalidraw",
+                  "required": true
+                }
+              ]
+            },
+            {
+              "id": "monitoring",
+              "title": "Monitoring",
+              "optional": true,
+              "fields": [
+                {
+                  "id": "checks",
+                  "label": "Production checks",
+                  "kind": "multi-select",
+                  "required": true,
+                  "options": [
+                    {
+                      "id": "drift",
+                      "label": "Feature drift"
+                    },
+                    {
+                      "id": "coverage",
+                      "label": "Prediction interval coverage"
+                    },
+                    {
+                      "id": "delay",
+                      "label": "Label delay"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "questions": [
+    {
+      "id": "ferry-demand-forecast",
+      "version": 1,
+      "source": {
+        "category": "original",
+        "url": "https://github.com/x7n/offerbound/issues/121",
+        "attribution": "Original fictional Offerbound fixture authored for issue 121."
+      },
+      "practiceId": "9c9b8136-35d9-4995-90bf-09fec112848a",
+      "title": "Forecast demand for a ferry network",
+      "prompt": "Design a service that forecasts hourly passenger demand for a regional ferry network one day ahead. Dispatchers need enough lead time to adjust staffing. Ticket counts arrive after departure, and some routes have few observations. Explain how you would train, validate, deploy, and monitor the service.",
+      "format": {
+        "id": "ml-design-workspace",
+        "version": 1
+      },
+      "family": {
+        "id": "machine-learning",
+        "version": 1
+      }
+    }
+  ],
+  "rubrics": [
+    {
+      "id": "ml-design-general",
+      "version": 1,
+      "source": {
+        "category": "original",
+        "url": "https://github.com/x7n/offerbound/issues/121",
+        "attribution": "Original fictional Offerbound fixture authored for issue 121."
+      },
+      "type": {
+        "id": "ml-design",
+        "version": 1
+      },
+      "criteria": [
+        {
+          "name": "Forecast validity",
+          "expectation": "Define the forecast horizon and a time-based validation scheme that avoids future information leakage."
+        },
+        {
+          "name": "Operational design",
+          "expectation": "Explain how forecasts reach dispatchers, how sparse routes are handled, and how delayed labels affect monitoring."
+        }
+      ]
+    },
+    {
+      "id": "tidepool-senior-forecast",
+      "version": 1,
+      "source": {
+        "category": "original",
+        "url": "https://github.com/x7n/offerbound/issues/121",
+        "attribution": "Original fictional Offerbound fixture authored for issue 121."
+      },
+      "type": {
+        "id": "ml-design",
+        "version": 1
+      },
+      "company": {
+        "id": "tidepool-transit",
+        "version": 1
+      },
+      "family": {
+        "id": "machine-learning",
+        "version": 1
+      },
+      "level": "senior",
+      "criteria": [
+        {
+          "name": "Forecast reliability",
+          "expectation": "Use a time-ordered backtest with checks for sparse routes and holiday shifts, and explain a fallback for stale inputs."
+        }
+      ]
+    }
+  ]
+}

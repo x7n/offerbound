@@ -154,7 +154,7 @@ test("independent starter practice opens from Today and stays out of the bank li
   page,
 }) => {
   await page.goto("/practice");
-  await expect(page.getByText("No questions yet.")).toBeVisible();
+  await expect(page.getByRole("region", { name: "Public catalog" })).toBeVisible();
   await expect(page.getByText(/A stalled rollout|starter/i)).toHaveCount(0);
   await page.goto("/");
   await page.getByRole("link", { name: "Start practice" }).click();
