@@ -13,10 +13,12 @@ The app bundles [version 1](../catalog/bundle.json), validated by the
 - Bundle entities include companies, shared role families, question types,
   formats, questions, rubrics, and role-specific interview processes.
 - Each record identifies the source category, a public HTTP or HTTPS reference,
-  and attribution. Reference URLs use a public domain name. An example answer
-  is optional.
+  and attribution. Reference URLs use a public domain name outside the
+  [IANA special-use registry](https://www.iana.org/assignments/special-use-domain-names)
+  and infrastructure domains. An example answer is optional.
 - A company can have aliases. Its optional logo key must name an approved
-  bundled mark. Without a mark, the company tile shows initials.
+  bundled mark. The current bundle uses initials, consistent with the
+  [company marks policy](company-logos.md).
 - Keep published versions immutable. Bump a record's version for changes
   and cite the exact compatible dependencies in its replacement.
   The app chooses the latest bundled question revision for a fresh attempt.
@@ -32,9 +34,11 @@ link to the issue. Repository-wide catalog content clearance is tracked in
 Formats render steps and sections in JSON order. Inputs have stable IDs and
 support short text, long text, one or multiple choices, and Excalidraw.
 An optional section can be skipped. Once started, its required inputs apply.
-Evaluation and submission require all applicable inputs. The evaluation
-request includes labeled responses, choice labels and compact allowlisted
-geometry, text, and relationships. The practice view shows when the mapped
+Evaluation and submission require all applicable inputs. An unsupported diagram
+edit blocks both until the edit is corrected or the saved diagram is restored.
+The evaluation request includes labeled responses, choice labels and compact
+allowlisted geometry, text, and relationships. The practice view shows when the
+mapped
 response exceeds the evaluation limit. Editable scenes and editor metadata
 stay local.
 

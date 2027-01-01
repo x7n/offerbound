@@ -9,11 +9,11 @@ const Drawing = dynamic(() => import("./Drawing"), {
   loading: () => <p role="status">Opening Excalidraw…</p>,
 });
 
-function CatalogDiagram({ label, saved, locked, update }: {
+function CatalogDiagram({ label, saved, locked, update, rejected, reject }: {
   label: string; saved: string; locked: boolean; update: (value: string) => void;
+  rejected: boolean; reject: (rejected: boolean) => void;
 }) {
   const id = useId();
-  const [rejected, setRejected] = useState(false);
   const [reset, setReset] = useState(0);
   return <div>
     <p id={id}>{label}</p>
@@ -21,10 +21,10 @@ function CatalogDiagram({ label, saved, locked, update }: {
       <Drawing key={reset} scene={saved} locked={locked} change={raw => {
         const parsed = scene.safeParse(raw);
         if (!parsed.success) {
-          setRejected(true);
+          reject(true);
           return;
         }
-        setRejected(false);
+        reject(false);
         update(parsed.data);
       }} />
     </div>
@@ -32,17 +32,19 @@ function CatalogDiagram({ label, saved, locked, update }: {
       <p role="alert">This diagram change could not be saved. Remove unsupported content or restore the saved diagram.</p>
       <button type="button" disabled={locked} onClick={() => {
         setReset(value => value + 1);
-        setRejected(false);
+        reject(false);
       }}>Restore saved diagram</button>
     </div>}
   </div>;
 }
 
-export function CatalogFields({ catalog, responses, locked, update }: {
+export function CatalogFields({ catalog, responses, locked, update, rejected, reject }: {
   catalog: Snapshot;
   responses: Responses;
   locked: boolean;
   update: (responses: Responses) => void;
+  rejected?: ReadonlySet<string>;
+  reject?: (id: string, rejected: boolean) => void;
 }) {
   return <div className="design">
     {catalog.format.steps.map(step => <section key={step.id} className="section">
@@ -55,7 +57,8 @@ export function CatalogFields({ catalog, responses, locked, update }: {
           const scalar = typeof value === "string" ? value : "";
           const change = (value: string | string[]) => update({ ...responses, [field.id]: value });
           if (field.kind === "excalidraw") return <CatalogDiagram key={field.id}
-            label={name} saved={scalar} locked={locked} update={change} />;
+            label={name} saved={scalar} locked={locked} update={change}
+            rejected={rejected?.has(field.id) ?? false} reject={value => reject?.(field.id, value)} />;
           if (field.kind === "multi-select") {
             const selected = Array.isArray(value) ? value : [];
             return <fieldset key={field.id}>

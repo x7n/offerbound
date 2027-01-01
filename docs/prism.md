@@ -33,6 +33,33 @@ resolves to one of the same two palettes.
   under the chat header. The panel is nonmodal so a pointer action outside it
   can close chat and activate the page control in the same interaction.
 
+## Floating Bot conversations
+
+The active conversation, drafts, explicitly attached excerpts and replies
+are stored in the current browser on this workspace origin. History lists
+saved chats, including chats with only a draft. **New chat** opens a blank
+conversation. Opening a saved conversation makes no model request. Usage
+stays in Settings.
+
+Each sent message keeps its original page context. The next message uses
+the current page. A résumé attachment stays scoped to the page where it
+was attached, and résumé turns are excluded from prior model context.
+Browser backups omit Floating Bot conversations.
+
+Closing the panel or navigating within the workspace lets a pending reply
+finish. The launcher shows an unread dot and its accessible name announces
+the reply. Opening that conversation clears its unread state. If the page
+reloads before a reply arrives, use **Restore message** to recover the
+question and send it again when ready. For résumé requests, **Restore message
+and excerpt** reattaches the original excerpt on its original page. If the
+conversation already has a draft or attachment, recovery opens a new chat
+and keeps the original draft in History.
+
+Chat storage uses the browser's shared local storage. Simultaneous edits in
+separate tabs can overwrite each other. A pending model request runs in the
+tab that sent it. Another tab can show the turn as interrupted until the
+sending tab saves the reply.
+
 ## Surfaces and actions
 
 - Use `--canvas` for the page, `--inset` for quoted or nested records and

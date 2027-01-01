@@ -4,20 +4,26 @@ const id = z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/);
 const version = z.int().positive();
 const text = z.string().trim().min(1);
 const ref = z.strictObject({ id, version });
+// IANA's special-use registry applies to the names and their subdomains.
+const specialUse = ["alt", "arpa", "example", "example.com", "example.net", "example.org",
+  "internal", "invalid", "local", "localhost", "onion", "test"];
 const source = z.strictObject({
   category: z.enum(["original", "licensed", "official-reference"]),
-  url: z.url({ protocol: /^https?$/, hostname: /^(?!.*\.(?:localhost|local|internal|test|invalid)$)(?:[a-z\d-]+\.)+[a-z][a-z\d-]*$/i })
+  url: z.url({ protocol: /^https?$/, hostname: /^(?:[a-z\d-]+\.)+[a-z][a-z\d-]*\.?$/i })
     .refine(url => {
       if (!URL.canParse(url)) return false;
       const parsed = new URL(url);
-      return !parsed.username && !parsed.password;
+      const hostname = parsed.hostname.toLowerCase().replace(/\.$/, "");
+      return !parsed.username && !parsed.password &&
+        !specialUse.some(domain => hostname === domain || hostname.endsWith("." + domain));
     }),
   attribution: text,
 });
 const record = ref.extend({ source });
-const logos = ["google", "meta", "apple", "netflix"] as const;
-// Only approved bundled marks are addressable. Missing marks use initials.
-const company = record.extend({ name: text, aliases: z.array(text), logo: z.enum(logos).optional() });
+// Only cleared bundled marks are addressable. See docs/company-logos.md.
+const logos = new Map<string, string>();
+export const catalogLogo = (logo?: string) => logo ? logos.get(logo) : undefined;
+const company = record.extend({ name: text, aliases: z.array(text), logo: id.refine(id => logos.has(id)).optional() });
 const family = record.extend({ name: text, levels: z.array(id).min(1) });
 const type = record.extend({ name: text });
 const field = z.strictObject({

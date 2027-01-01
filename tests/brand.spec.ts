@@ -1,6 +1,33 @@
 import { expect, test } from "@playwright/test";
 import { connectSyntheticAgents } from "./profiles";
 
+test("production serves redistribution notices and omits removed assets", async ({ request }) => {
+  for (const [file, expected] of [
+    ["/licenses/Offerbound.txt", "Copyright 2026 Xin Zhang"],
+    ["/licenses/Lucide.txt", "Cole Bemis"],
+    ["/licenses/Excalidraw.txt", "Copyright (c) 2020 Excalidraw"],
+    ["/licenses/Excalidraw-fonts-OFL.txt", "SIL OPEN FONT LICENSE"],
+    ["/licenses/Cascadia-Code.txt", "Microsoft Corporation"],
+    ["/licenses/Comic-Shanns.txt", "Shannon Miwa"],
+    ["/licenses/Adobe-Core14.txt", "Adobe Systems Incorporated"],
+    ["/licenses/PDFKit.txt", "Copyright (c) 2014 Devon Govett"],
+    ["/licenses/PDF.js.txt", "Copyright 2024 Mozilla Foundation"],
+    ["/resume-fonts/NotoSans.txt", "The Noto Project Authors"],
+    ["/resume-fonts/NotoSansSC.txt", "Adobe"],
+  ]) {
+    const response = await request.get(file);
+    expect(response.status(), file).toBe(200);
+    expect(await response.text(), file).toContain(expected);
+  }
+  for (const file of [
+    "/logos/airbnb.svg",
+    "/agents/codex.png",
+    "/excalidraw/fonts/Liberation/LiberationSans-Regular.woff2",
+  ]) {
+    expect((await request.get(file)).status(), file).toBe(404);
+  }
+});
+
 test("the favicon follows the device and the toolbar stays free of branding", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("banner").locator("img, a")).toHaveCount(0);

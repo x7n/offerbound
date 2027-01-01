@@ -1,4 +1,3 @@
-import { existsSync } from "node:fs";
 import { expect, test } from "@playwright/test";
 import { catalog, resolve } from "../catalog/contract";
 import { bundledCatalog, mapResponses } from "../catalog/practice";
@@ -18,16 +17,18 @@ test("catalog validates stable versions, dependencies, provenance and optional c
     { ...question, source: { ...question.source, url: "file:///question" } },
     { ...question, source: { ...question.source, url: "https://127.0.0.1/question" } },
     { ...question, source: { ...question.source, url: "https://localhost/question" } },
+    ...["home.arpa", "lan.home.arpa", "foo.example", "foo.example.com", "foo.onion", "foo.localhost."].map(host =>
+      ({ ...question, source: { ...question.source, url: "https://" + host + "/question" } })),
     { ...question, format: { ...question.format, version: 99 } },
-    { ...question, version: 2, practiceId: crypto.randomUUID() },
   ]) {
-    expect(catalog.safeParse({ ...bundledCatalog, questions: [question, change] }).success).toBe(false);
+    expect(catalog.safeParse({ ...bundledCatalog, questions: [change] }).success).toBe(false);
   }
   expect(catalog.safeParse({ ...bundledCatalog, questions: [{ ...question, answer: "Example answer" }] }).success).toBe(true);
   const [company] = bundledCatalog.companies;
   expect(company.logo).toBeUndefined();
-  expect(existsSync("public/logos/google.svg")).toBe(true);
-  expect(catalog.safeParse({ ...bundledCatalog, companies: [{ ...company, logo: "google" }] }).success).toBe(true);
+  const revised = { ...question, version: 2, practiceId: crypto.randomUUID() };
+  expect(catalog.safeParse({ ...bundledCatalog, questions: [question, revised] }).success).toBe(false);
+  expect(catalog.safeParse({ ...bundledCatalog, companies: [{ ...company, logo: "google" }] }).success).toBe(false);
   expect(catalog.safeParse({ ...bundledCatalog, companies: [{ ...company, logo: "https://example.com/logo.svg" }] }).success).toBe(false);
   const [process] = bundledCatalog.processes;
   const duplicate = { ...process, id: "duplicate-process", role: process.role.toUpperCase() };
@@ -142,7 +143,26 @@ test("Machine Learning Design saves, reopens and evaluates the ordered format", 
   await expect(submit).toBeEnabled();
   expect((await state()).sessions![0].catalogResponses?.diagram).toEqual(draft.catalogResponses?.diagram);
 
-  await page.getByRole("button", { name: "Evaluate answer", exact: true }).click();
+  await canvas.click();
+  await page.evaluate(rectangle => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData("text/plain", JSON.stringify({
+      type: "excalidraw/clipboard",
+      elements: [{ ...rectangle, id: "unsupported-frame", type: "magicframe", name: null }],
+    }));
+    document.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+  }, rectangle);
+  const evaluate = page.getByRole("button", { name: "Evaluate answer", exact: true });
+  await expect(page.getByRole("alert").filter({ hasText: "This diagram change could not be saved." })).toBeVisible();
+  await expect(submit).toBeDisabled();
+  await expect(evaluate).toBeDisabled();
+  expect(requestAnswers).toHaveLength(0);
+  expect((await state()).sessions![0].catalogResponses?.diagram).toEqual(draft.catalogResponses?.diagram);
+
+  await page.getByRole("button", { name: "Restore saved diagram" }).click();
+  await expect(submit).toBeEnabled();
+  await expect(evaluate).toBeEnabled();
+  await evaluate.click();
   await expect.poll(async () => (await state()).sessions![0].evaluations[0]?.complete).toBe(true);
   expect(requestAnswers).toHaveLength(2);
   for (const answer of requestAnswers) {

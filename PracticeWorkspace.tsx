@@ -1,5 +1,6 @@
 import CompanyMark from "./CompanyMark";
 import { CatalogFields } from "./CatalogFields";
+import { catalogLogo } from "./catalog/contract";
 import { mapResponses } from "./catalog/practice";
 import styles from "./Answer.module.css";
 import { attached, attributedFields, behaviorScores, behaviorSnapshot, compose, copyDraft, evaluationScope, overall, pinDrafts, practiceTarget, restartDraft, rewrittenParts, submitted, type Level } from "./answer";
@@ -545,6 +546,8 @@ function BehavioralPractice({
   const mapped = catalog && mapResponses(catalog, s.catalogResponses ?? {});
   const incomplete = !!mapped?.missing.length;
   const tooLong = !!catalog && s.answer.length > answerLimit;
+  const [rejectedDiagrams, setRejectedDiagrams] = useState<ReadonlySet<string>>(() => new Set());
+  const diagramRejected = rejectedDiagrams.size > 0;
   const selectedRubric = catalog?.rubric.version ?? rubricVersion;
   const checks: Check[] = catalog ? [...catalog.rubric.criteria] : anchors(q, role, s.practiceLevel);
   const coreCount = checks.length;
@@ -621,7 +624,7 @@ function BehavioralPractice({
       controller.current ||
       consent !== approved ||
       conflict ||
-      unsaved || incomplete
+      unsaved || incomplete || diagramRejected
     )
       return;
     const workspace = readWorkspace();
@@ -726,7 +729,7 @@ function BehavioralPractice({
     }
   }
   const limit = evidenceLimit(s.answer);
-  const disabled = busy || unsaved || conflict;
+  const disabled = busy || unsaved || conflict || diagramRejected;
   const canSend =
     agent &&
     tasks.every(
@@ -768,7 +771,8 @@ function BehavioralPractice({
   const weights = s.practiceLevel && q.weights?.[s.practiceLevel];
   const hint = s.practiceLevel && s.practiceLevel !== "General" ?
     levels[s.practiceLevel.toLowerCase() as keyof typeof levels] : s.practiceLevel ? "Explain your contribution and its effect." : "Choose a target level for tailored guidance.";
-  const prompt = <PracticePrompt question={q} busy={busy} unsaved={unsaved} close={close}>{tabs(busy)}</PracticePrompt>;
+  const prompt = <PracticePrompt question={q} busy={busy} unsaved={unsaved || diagramRejected}
+    close={close}>{tabs(busy || diagramRejected)}</PracticePrompt>;
   if (history) return <section className={"studio " + styles.workspace}>
     {prompt}
     {history(busy)}
@@ -793,6 +797,13 @@ function BehavioralPractice({
       <div className={styles.sheet}>
         <h3>Your answer</h3>
         {catalog ? <CatalogFields catalog={catalog} responses={s.catalogResponses ?? {}} locked={busy || conflict}
+          rejected={rejectedDiagrams} reject={(id, rejected) => setRejectedDiagrams(previous => {
+            if (previous.has(id) === rejected) return previous;
+            const next = new Set(previous);
+            if (rejected) next.add(id);
+            else next.delete(id);
+            return next;
+          })}
           update={responses => edit(mapResponses(catalog, responses).answer, { catalogResponses: responses })} /> :
           (["Situation", "Behavior", "Impact"] as const).map((name, i) => (
           <AnswerField key={name} name={name} index={i} value={parts[i]} s={s}
@@ -853,7 +864,7 @@ function BehavioralPractice({
             disabled={disabled || incomplete || !s.answer.trim() || !s.practiceLevel}
             onClick={() => {
               if (
-                save({ ...s, finished: date }, current)
+                !diagramRejected && save({ ...s, finished: date }, current)
               )
                 close();
             }}
@@ -875,8 +886,8 @@ function BehavioralPractice({
       </div>
       <aside className={styles.guide}>
         {catalog ? <div>
-          {catalog.company && <p className="actions"><CompanyMark company={{ name: catalog.company.name }}
-            bundled={catalog.company.logo ?? null} />{catalog.company.name}</p>}
+          {catalog.company && <p className="actions"><CompanyMark company={{ id: catalog.company.id, name: catalog.company.name,
+            roles: [], logo: catalogLogo(catalog.company.logo) }} />{catalog.company.name}</p>}
           <h3>{catalog.general ? "General criteria" : "Catalog criteria"}</h3>
           <p>Catalog v{catalog.catalogVersion} · Format v{catalog.format.version} · Rubric v{selectedRubric}</p>
           <a href={catalog.question.source.url}>Question source and provenance</a>
