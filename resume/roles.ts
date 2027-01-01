@@ -319,37 +319,30 @@ function continuationPhrase(value: string) {
   return !!prefix && trailingConnective.test(prefix);
 }
 
-// Dates or columns beside other text make a heading, even if its title is not
-// known. Dates alone below a wrapped line close a heading too.
-function separateHeading(passage: string, line: string) {
-  if (!period.test(line) && !/[|｜]/.test(line)) return false;
-  if (metadataOnly(line)) return passage.includes("\n");
-  return !narrative(line.replace(period, ""));
-}
-
-// A short line of separate fields can be a job heading without a full period:
-// 字节跳动 · 首席布道师, Google 首席布道师, 字节跳动 首席布道师 2015年.
+// Short separate fields can be a heading without a full period.
 const separateDate = new RegExp(String.raw`(?<![^\s·/(（-])${endpoint}起?(?![^\s·/)）-]|\s*年)`, "i");
-function fieldHeading(line: string) {
-  const value = clean(line);
-  if (value.length > 40 || /[，。；：！？、]/.test(value) || narrative(value) || metadataOnly(value)) return false;
-  const words = value.split(/\s+|\//).filter(Boolean);
-  return parts(value).length > 1 || separateDate.test(value) ||
-    (words.length > 1 && (words.some(zh.titleShape) || legacyTitle.test(value) || /\p{Lu}\p{Ll}+ist$/u.test(value)));
+function fieldHeading(value: string) {
+  return !zh.prose(value) && !narrative(value) &&
+    (zh.headingShape(value) || parts(value).length > 1 || separateDate.test(value) || legacyTitle.test(value));
 }
 
-// Whether a Chinese passage runs on into the next line.
+// A Chinese passage runs on after an open phrase, into a hanging indent, or into
+// plain text. A centered heading sits further in than a hanging indent.
 function wraps(passage: string, line: string) {
-  if (!zh.present.test(passage + line) || bullet.test(line) || separateHeading(passage, line)) return false;
-  if (sectionBoundary(line)) return !/^\s*#/.test(line) && zh.openPhrase(passage);
-  return zh.wraps(passage, line, hasRole(line) || fieldHeading(line));
+  const alone = metadataOnly(line), dated = period.test(line);
+  if (!line.trim() || bullet.test(line) || ((dated || /[|｜]/.test(line)) &&
+      (alone ? passage.includes("\n") : !narrative(line.replace(period, ""))))) return false;
+  if (sectionBoundary(line)) return zh.openPhrase(passage) && !/^\s*#/.test(line);
+  if (zh.openPhrase(passage) || /[、，,]\s*$/.test(passage)) return true;
+  const depth = line.search(/\S/) - passage.search(/\S/);
+  const hanging = depth > 0 && depth <= 8;
+  if (zh.finished.test(passage)) return hanging && !fieldHeading(clean(line));
+  return hanging || !(alone || dated || fieldHeading(clean(line)));
 }
 
 export function continuesBullet(previous: string, line: string, legacy = false) {
   const role = legacy ? legacyRole : hasRole;
-  if (!legacy && zh.present.test(previous + line)) return wraps(previous, line) ||
-    (zh.continues(previous, line) && !fieldHeading(line) && !bullet.test(line) && !sectionBoundary(line) && !metadataOnly(line) &&
-      !role(line) && !period.test(line));
+  if (!legacy && zh.present.test(previous + line)) return wraps(previous, line);
   const value = clean(line);
   const connected = connects(clean(previous), value, role);
   const wrapped = connected || /^\s/.test(line);
@@ -385,22 +378,28 @@ function metadataRow(line: string) {
   return !!line.trim() && !bullet.test(line) && (metadataOnly(line) || datedMetadata(line));
 }
 
-// Whether a line is the rest of a Chinese bullet. A heading with its own dates
-// or place is the next job instead.
-export function wrapsBullet(lines: string[], start: number, index: number) {
-  const line = lines[index];
+// A Chinese line directly below a bullet is the rest of it, the next job when it
+// has its own dates or a company name, or in doubt.
+export function belowBullet(lines: string[], start: number, index: number): "wrap" | "role" | "doubt" | undefined {
+  const line = lines[index] ?? "";
   let from = index - 1;
   while (from > start && lines[from].trim() && !bullet.test(lines[from])) from--;
-  if (from < start || !bullet.test(lines[from]) || !wraps(lines.slice(from, index).join("\n"), line)) return false;
-  if (!hasRole(line) && titleIndex(lines, index) === undefined) return true;
-  const { dates, location } = describe(lines, index);
-  return !dates && !location;
+  const passage = lines.slice(from, index).join("\n");
+  if (from < start || !line.trim() || bullet.test(line) || !bullet.test(passage) || !zh.present.test(passage + line)) return;
+  const named = hasRole(line) || titleIndex(lines, index) !== undefined;
+  const { dates, location, employer } = describe(lines, index);
+  // A bare name can be the employer of the doubtful heading under it.
+  if (wraps(passage, line) && !(named && (dates || location)))
+    return !zh.openPhrase(passage) && isName(clean(line)) && clean(line).length <= 20 &&
+      belowBullet(lines, start, index + 1) === "doubt" ? "doubt" : "wrap";
+  return named && (zh.finished.test(passage) || dates || companySuffix.test(employer)) ? "role" : "doubt";
 }
 
 export function startsRole(lines: string[], start: number, index: number) {
   const line = lines[index].trim();
-  if (bullet.test(line) || wrapsBullet(lines, start, index)) return false;
-  if (index <= (titleIndex(lines, start) ?? start)) return false;
+  if (bullet.test(line) || index <= (titleIndex(lines, start) ?? start)) return false;
+  const below = belowBullet(lines, start, index);
+  if (below) return below === "role";
   const role = hasRole(line);
   const next = lines[index + 1] ?? "";
   if (role && (metadataRow(next) || (!period.test(line) && datedEmployer(next)))) return true;
@@ -525,7 +524,8 @@ function plainLabel(text: string) {
 
 export function wrappedPrivateLabel(line: string, next: string) {
   const pair = plainLabel(clean(line)) + "\n" + plainLabel(clean(next));
-  return [...pair.matchAll(privateToken)].some(match => match[0].includes("\n"));
+  return [...pair.matchAll(privateToken)].some(match => match[0].includes("\n")) ||
+    (!zh.privateLabel.test(line) && !!pair.match(zh.privateLabel)?.[0].includes("\n"));
 }
 
 export function emptyPrivateLabel(line: string) {

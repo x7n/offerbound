@@ -1,5 +1,5 @@
 import type { Template } from "./template";
-import { isPersonName } from "./chinese";
+import { isPersonName, privateLabel } from "./chinese";
 import { safeLine } from "./roles";
 import { scanFieldLimit } from "./scan";
 
@@ -45,7 +45,7 @@ export function sharingFilter(t: Template, headlineNames: Iterable<string> = [])
   function safeValue(value: string, check = safeLine) {
     return (
       value.length <= scanFieldLimit &&
-      value.split("\n").every(line => check(line)) &&
+      value.split("\n").every(line => check(line)) && !privateLabel.test(value) &&
       !privateValues.some((pattern) => value.search(pattern) !== -1)
     );
   }

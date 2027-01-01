@@ -344,31 +344,53 @@ test("a private Chinese label is recognized whatever comes before it", () => {
     "姓名王某", "证明人王某", "民族汉族", "身高180", "QQ12345678",
     "微信mingyuan", "个人微信mingyuan_li", "微信是abc123", "加微信abc123", "领英 mingyuan", "个人主页 mingyuan.dev", "邮编 200000", "邮编200000",
     "联系：87654321", "联系我：87654321", "VX：mingyuan", "V信：mingyuan", "wx：mingyuan", "VX mingyuan", "驾照：C1", "驾照C1", "姓名是王某",
-    "对接微信：王某某某某", "对接企业微信：打通审批流程"];
+    "对接微信：王某某某某", "对接企业微信：打通审批流程",
+    "联系人王某 电话 8765 4321", "证明人王某（主管）", "英文名Ming", "护照E12345678", "签证H1B", "期望薪资面议", "昵称：小明", "昵称小明",
+    "汇报对象：王某", "微信公众号：abc", "公众号 abcde", "微信是王某", "电话 | 王某", "微信号 | abc123", "电话 2019 4321", "直接领导：王某",
+    // An identity word at the start keeps the line local, even in a work line.
+    "居住证系统后端开发", "姓名脱敏服务与权限审计", "地址解析服务，准确率提升 8%。"];
   const role = "星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 主导网关重构。";
   for (const line of lines) {
     expect(safeLine(line), line).toBe(false);
     expect(safeLine("- " + line), line).toBe(false);
-    expect(maskContacts(line), line).toBe(line.startsWith("十年") ? "十年经验，█" : "█");
+    expect(maskContacts(line), line).toBe(line.startsWith("十年") ? "十年经验，█" : line.endsWith("。") ? "█。" : "█");
     for (const text of [`个人优势\n关注支付可靠性。\n${line}\n\n工作经历\n${role}`, `工作经历\n${role}\n- ${line}`]) {
       const { fields } = normalizeImport(text);
       expect(JSON.stringify(prepare(text, destination).approval?.input ?? ""), line).not.toContain(line);
       expect(JSON.stringify(checkSelection({ ...fields, revision: 0, receipts: [], findings: [] }, true).task), line).not.toContain(line);
     }
   }
+  expect(maskContacts("30岁，联系人王某，已婚")).toBe("30岁，█");
+  expect(maskContacts("王某 男 年龄30 现居 上海")).toBe("王某 男 █");
   // The value of a combined label can hold several people.
   expect(maskContacts("证明人及电话：王某，李某")).toBe("█");
   for (const work of ["对接微信支付与邮件通知，覆盖 30 万用户。", "优化地址解析服务，准确率提升 8%。", "微信 SDK", "微信小程序", "VxWorks 驱动开发",
     "微信小程序：支持扫码下单", "邮件系统：延迟降低 40%", "实现居家办公系统", "表现居团队前列", "接入钉钉与飞书",
-    "居住证系统后端开发", "姓名脱敏服务与权限审计", "地址解析服务，准确率提升 8%。"]) {
+    "微信支付", "公众号开发", "直接领导 12 人的平台团队", "支持字段（姓名、手机号）脱敏"]) {
     expect(safeLine("- " + work), work).toBe(true);
     expect(maskContacts(work), work).toBe(work);
   }
 });
 
+test("an employer named like a contact channel keeps its role and dates", () => {
+  for (const [header, employer, title, dates] of [
+    ["飞书 | 2019.03-2022.05\n高级工程师", "飞书", "高级工程师", "2019.03-2022.05"],
+    ["飞书 2019 - 2022\n高级工程师", "飞书", "高级工程师", "2019 - 2022"],
+    ["高级工程师 | 飞书 | 2019.03-2022.05", "飞书", "高级工程师", "2019.03-2022.05"],
+    ["飞书 | Engineer | 2019 - 2022", "飞书", "Engineer", "2019 - 2022"],
+    ["微信 | 高级工程师 | 2019年3月 - 至今", "微信", "高级工程师", "2019年3月 - 至今"],
+    ["微信\n高级工程师\n2019年3月 - 至今", "微信", "高级工程师", "2019年3月 - 至今"],
+    ["飞书\nEngineer\n2019 - 2022", "飞书", "Engineer", "2019 - 2022"],
+    ["钉钉 | 薪酬经理 | 2019 - 2022", "钉钉", "薪酬经理", "2019 - 2022"]]) {
+    const role = header + "\n- 主导网关重构。";
+    expect(roles(normalizeImport("工作经历\n" + role).fields), header).toEqual([[employer, title, dates, 1]]);
+    expect(prepare("工作经历\n" + role, destination).approval?.input.task.experience, header).toEqual([role]);
+  }
+});
+
 test("a private Chinese label among the skills keeps its value local", () => {
   for (const [row, secret] of [["微信：abc123", "abc123"], ["证明人：王某", "王某"], ["紧急联系人：王某", "王某"],
-    ["现居住地：上海浦东", "上海浦东"], ["姓名\n王某", "王某"], ["性别 男\n联系人 王某", "王某"]]) {
+    ["现居住地：上海浦东", "上海浦东"], ["姓名\n王某", "王某"], ["微信\nabc123", "abc123"], ["微信\nmingyuan", "mingyuan"], ["性别 男\n联系人 王某", "王某"]]) {
     const text = "技能\n语言：Java\n" + row + "\n\n工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 主导网关重构。";
     const { fields } = normalizeImport(text);
     const { task, omitted } = checkSelection({ ...fields, revision: 0, receipts: [], findings: [] }, true);
@@ -396,15 +418,39 @@ test("an undated Chinese job never joins the bullet above it", () => {
     "腾云动力 · 首席布道师 · 2015年", "2015年 腾云动力 布道师"]) {
     const text = "工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 主导网关重构\n" + job + "\n- 设计产品";
     const { fields, matches } = normalizeImport(text);
-    expect(fields.companies.flatMap(c => c.roles.flatMap(r => r.stories.map(s => s.contribution))).join("\n")).not.toContain("腾云");
+    expect(roles(fields), job).toEqual([["星河科技有限公司", "高级工程师", "2019年3月 - 至今", 1]]);
+    expect(fields.companies[0].roles[0].stories[0].contribution, job).toBe("主导网关重构");
     expect(reviewDocument({ text, matches }, fields).rows.filter(row => row.label === "Unassigned").map(row => row.text))
       .toEqual(expect.arrayContaining(job.split("\n")));
     expect(JSON.stringify(prepare(text, destination).approval ?? "")).not.toContain("腾云");
   }
   // Ordinary wrapped prose stays in its bullet.
-  for (const wrapped of ["搭建风控平台，服务\n20 家上市公司", "把日志管道迁移到\n消息队列 Kafka", "保障平台稳定，支撑\n2019 年双十一大促", "统一数据采集\nJava/Go 服务的埋点规范"])
+  for (const wrapped of ["搭建风控平台，服务\n20 家上市公司", "把日志管道迁移到\n消息队列 Kafka", "保障平台稳定，支撑\n2019 年双十一大促", "统一数据采集\nJava/Go 服务的埋点规范",
+    "带领团队完成改造，团队包括\n3 名测试工程师", "主导平台重构，支持团队从\nJava/Go 工程师", "把日志管道迁移到\nKafka - Flink 架构",
+    "把单体应用拆分为服务，技术选型由\nDubbo - gRPC 演进"])
     expect(roles(normalizeImport("工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- " + wrapped + "\n- 设计产品").fields), wrapped)
       .toEqual([["星河科技有限公司", "高级工程师", "2019年3月 - 至今", 2]]);
+});
+
+test("a doubtful line below a Chinese bullet keeps the role above and invents none", () => {
+  const role = "星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 主导网关重构。\n- ";
+  const kept = ["星河科技有限公司", "高级工程师", "2019年3月 - 至今", 2];
+  for (const [above, line] of [["统一各业务线的接口规范并培训", "Java 后端开发"], ["主导平台重构，支持团队", "Java/Go 工程师"],
+    ["建设统一监控平台，覆盖支付", "交易 清算 三条业务线"], ["完成机房迁移，涉及北京", "上海 · 广州"],
+    ["服务迁移上线，历时", "2019年3月 - 2020年2月"], ["编写规范", "技术经理"]]) {
+    const text = "工作经历\n" + role + above + "\n" + line + "\n- 设计产品";
+    const { fields, matches } = normalizeImport(text);
+    expect(roles(fields), line).toEqual([kept]);
+    expect(fields.companies[0].roles[0].stories.map(s => s.contribution), line).toEqual(["主导网关重构。", above]);
+    expect(reviewDocument({ text, matches }, fields).rows.filter(row => row.label === "Unassigned").map(row => row.text), line)
+      .toEqual([line, "- 设计产品"]);
+    expect(prepare(text, destination).approval?.input.task.experience, line).toEqual([role + above]);
+    for (const gap of ["\n", "\n\n"]) {
+      const next = normalizeImport(text + gap + "云帆物流有限公司\n技术经理\n2011年4月 - 2015年6月\n- 设计平台。\n\n教育背景\n示例大学").fields;
+      expect(roles(next), line).toEqual([kept, ["云帆物流有限公司", "技术经理", "2011年4月 - 2015年6月", 1]]);
+      expect(next.template.education, line).toBe("示例大学");
+    }
+  }
 });
 
 test("a wrapped Chinese bullet never becomes a job or a section", () => {

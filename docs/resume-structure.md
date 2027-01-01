@@ -22,6 +22,18 @@ export. Evaluation and rewrites are described in
   join the role above or below, except for the undated Chinese case under
   [Known limits](#known-limits).
 
+An unindented Chinese line directly below a bullet without final punctuation
+is read in one of three ways:
+
+- It continues the bullet when it is plain text, or when the bullet ends in an
+  open connector such as `和`, `从` or `，`. A count such as `3 名测试工程师`
+  is plain text, not a title.
+- It starts a new role when it is a recognized job heading with its own dates
+  or a company name.
+- Otherwise it is in doubt, for example `Java 后端开发` or `上海 · 广州`. The
+  role above keeps its heading and earlier bullets. The line and what follows
+  stay in **Needs review** until the next recognized heading.
+
 The local parser decides the structure. An agent scan can return entries in
 any order. The app matches them to the source and keeps the source order.
 
@@ -46,6 +58,16 @@ Name, contact and identity labels in Chinese follow the same privacy rule as
 English. A line with a recognized label is not sent to an agent. If it sits
 inside a role, a scan leaves out that whole role and it stays in the local draft. An
 evaluation leaves out only the story, summary or skill that holds the label.
+
+Two rules decide what counts as a Chinese label:
+
+- An identity word, such as `姓名`, `联系人`, `地址`, `签证` or `薪资`, makes a line,
+  field or clause private when it comes first, whatever follows it.
+- A contact channel, such as `电话`, `微信` or `飞书`, is private before a colon,
+  an equals sign or `是`, or when an account or number follows. `微信 SDK` and
+  an employer such as `飞书 | 2019.03-2022.05` can still be shared.
+
+Any short label that ends in one of these words before a colon is private too.
 
 ## Leaving stories out
 
@@ -94,16 +116,14 @@ removal was applied.
 ### Known limits
 
 - A job with a title the app does not know needs manual placement.
-- An undated Chinese job directly below a bullet can be read as a wrapped line
-  when nothing marks it as a heading, for example a bare company name without a
-  word such as `公司` or `科技`, or a heading written with a comma such as
-  `字节跳动，首席布道师`. It also joins a bullet that ends in a connector
-  such as `和` or `，`, or that it is indented under when the bullet has no
-  final punctuation.
+- A Chinese line that is only a name, or a heading written with a comma such as
+  `字节跳动，首席布道师`, reads as plain text below an unfinished bullet and
+  joins it. So does an undated job below a bullet that ends in a connector
+  such as `和` or `，`, or that it is indented under.
 - Personal details written as free text, without a recognized label or contact
   format, can still be sent. Check the sharing notice and the text first.
-- A label can also keep a line of ordinary work local, for example
-  `对接企业微信：打通审批流程`.
+- These words can also keep a line of ordinary work local, for example
+  `对接企业微信：打通审批流程` or `姓名脱敏服务与权限审计`.
 - A PDF has no paragraph marks. Wrapped lines in Summary and other sections
   keep their line breaks. Bullets show them in the editor, and downloads join
   the lines of untouched bullets.

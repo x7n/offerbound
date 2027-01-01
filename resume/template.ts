@@ -1,4 +1,4 @@
-import { narrative, dateRange, knownHeading, profileKeys, linkLabels, localRoleHeading, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole, wrapsBullet } from "./roles.ts";
+import { narrative, dateRange, knownHeading, profileKeys, linkLabels, localRoleHeading, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole, belowBullet } from "./roles.ts";
 import { dutyLabel, isPersonName, heading as chineseHeading, isPlace, labelKey, roleSummaryLabel, sectionKind, spacedProfile, toolLabel } from "./chinese.ts";
 import { z } from "zod";
 
@@ -402,7 +402,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
       continue;
     }
     if (context === "job") break;
-    if (!context && i === end && wrapsBullet(lines, start, i)) {
+    if (!context && i === end && belowBullet(lines, start, i) === "wrap") {
       if (!tools) body.push(row);
       end = i + 1;
       continue;
@@ -458,7 +458,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
       }
       if (i > end) structured = true;
       body.push(row);
-    } else if (i === end && body.at(-1) === lines[i - 1] && continuesBullet(lines[i - 1], row) &&
+    } else if (i === end && body.at(-1) === lines[i - 1] && !belowBullet(lines, start, i) && continuesBullet(lines[i - 1], row) &&
         !startsRole(lines, start, i)) {
       body.push(row);
     } else break;
@@ -542,7 +542,7 @@ function datedAssignments(lines: string[], start: number) {
       }
       const from = i++;
       while (lines[i]?.trim() && !bullet.test(lines[i]) && !/^#+\s/.test(lines[i].trim()) &&
-             (wrapsBullet(lines, from, i) || continuesBullet(lines[i - 1], lines[i]) && !startsRole(lines, from, i))) i++;
+             (belowBullet(lines, from, i) === "wrap" || continuesBullet(lines[i - 1], lines[i]) && !startsRole(lines, from, i))) i++;
       const excerpt = lines.slice(from, i).join("\n");
       stories.push({ excerpt, sourceLine: from + 1, contribution: excerpt.replace(bullet, "").trim() });
       i = next(i);
@@ -620,11 +620,19 @@ export function segmentExperience(source: string, section = "", local = false) {
   const hasWorkHeading = lines.some((line) => knownHeading(line) === "experience");
   const first = nameLine(lines);
   let start: number | undefined;
+  // From a line that may not belong to the role above, up to the next heading.
+  let doubtful = false;
   const offsets = [0];
   for (const line of lines) offsets.push(offsets.at(-1)! + line.length + 1);
   const blocks: { text: string; scanText: string; start: number; end: number; offset: number }[] = [];
   function flush(end: number, unsafe = false) {
     if (start === undefined) return;
+    if (doubtful) {
+      doubtful = false;
+      partial = true;
+      start = undefined;
+      return;
+    }
     const text = lines.slice(start, end).join("\n").trim();
     const rows = text.split("\n");
     const { count, employer, dates } = describe(rows);
@@ -691,7 +699,7 @@ export function segmentExperience(source: string, section = "", local = false) {
       roleDepth = undefined;
     }
     const { title: h, job, employer } = classify(line, hasTitle, section, i === first);
-    if (h && !(start !== undefined && wrapsBullet(lines, start, i))) {
+    if (h && !(start !== undefined && belowBullet(lines, start, i) === "wrap")) {
       flush(i);
       inferred = false;
       if (knownHeading(line)) roleDepth = undefined;
@@ -729,6 +737,12 @@ export function segmentExperience(source: string, section = "", local = false) {
     if (roleInList(lines, i) || listContext(line) === "job") {
       flush(i);
       partial = true;
+      continue;
+    }
+    if (!listContext(line) && !roleDetail(line) && belowBullet(lines, start ?? 0, i) === "doubt") {
+      flush(i);
+      start = i;
+      doubtful = true;
       continue;
     }
     if (start !== undefined && startsRole(lines, start, i)) {
