@@ -12,7 +12,7 @@
     "typecheck": "tsc --noEmit",
     "test": "playwright test",
     "local": "node --experimental-strip-types local/server.ts",
-    "assets": "node -e \"require('node:fs').cpSync('node_modules/@excalidraw/excalidraw/dist/prod/fonts','public/excalidraw/fonts',{recursive:true})\" && node resume/fonts.mjs",
+    "assets": "node assets.mjs && node resume/fonts.mjs",
     "predev": "npm run assets",
     "prebuild": "npm run assets"
   },

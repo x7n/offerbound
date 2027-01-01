@@ -23,16 +23,10 @@ imports of artwork and fonts are outside the application source grant.
   supplied by the corresponding packages. Preserve those files when
   redistributing the packages or their code. Excalidraw's MIT notice is in
   its [upstream license](https://github.com/excalidraw/excalidraw/blob/v0.18.1/LICENSE).
-- **Fonts and artwork.** Bundled or exported fonts, provider and company
-  logos, Prism artwork and brand marks are outside the application source
-  grant. Noto Sans and Noto Sans SC are under the SIL Open Font License 1.1.
-  The [résumé font copy script](../resume/fonts.mjs) preserves both font license
-  files in `public/resume-fonts`. The build copies Excalidraw fonts from its
-  installed package, whose font directory contains no separate notice
-  files. The [company logo inventory](company-logos.md#source) records the
-  source and trademark considerations.
-  [Issue #129](https://github.com/x7n/offerbound/issues/129) tracks the remaining
-  asset-specific terms, notices and redistribution review.
+- **Fonts and artwork.** See the [asset inventory](asset-licenses.md) for
+  asset-specific terms and build notices. Third-party fonts retain their
+  original licenses. The Apache license grants no trademark rights beyond
+  the customary use described in its section 6.
 - **Catalog and examples.** Seed catalog records, question-bank content,
   example and fixture material, runbook and prompt text, and pricing
   references are outside the application source grant, including content
