@@ -42,6 +42,7 @@ export function practiceTarget(
   company: Pick<Company, "roles"> | undefined,
   s: Pick<Session, "role" | "question" | "practiceLevel" | "practiceRole" | "needsLevel" | "design">,
 ) {
+  if (s.question.catalog) return { value: s.practiceLevel ?? "General" as const, title: s.practiceRole };
   const roles = company?.roles ?? [
     ...(plan.standaloneRoles ?? []),
     ...plan.companies.filter(c => !c.archived).flatMap(c => c.roles),

@@ -1,3 +1,5 @@
+import { scene } from "../catalog/scene";
+import { mapResponses } from "../catalog/practice";
 import { compose, pinnedTarget, practiceTarget } from "../answer";
 import { targetFields } from "../targetList";
 import { normalizeName, roleKey } from "../NameLookup";
@@ -55,6 +57,7 @@ const schema = z.object({
   drafts: z.array(draft), versions: z.array(version),
 });
 const fullSession = savedSession.safeExtend({
+  catalogResponses: session.shape.catalogResponses,
   ...history,
   practiceLevel: session.shape.practiceLevel, practiceRole: session.shape.practiceRole, parts: session.shape.parts,
 });
@@ -273,6 +276,13 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
     const ownerId = owner?.id ?? "";
     const c: Pick<typeof data.companies[number], "questions" | "sessions" | "signals" | "runbookVersion"> = owner ?? data;
     function question(q: z.infer<typeof prompt>, session = false) {
+      if (q.catalog) {
+        const catalog = q.catalog;
+        check(session && q.id === catalog.question.practiceId && q.version === catalog.question.version &&
+          q.text === catalog.question.title && q.detail === catalog.question.prompt && q.type === "Behavioral" &&
+          (!catalog.rubric.company || ownerId), "catalog practice version");
+        return;
+      }
       const current = prompts.get(q.id);
       check(current && (q.version ?? 1) <= (current.q.version ?? 1), "practice question versions");
       const scope = q.companies ?? [current.owner];
@@ -319,6 +329,21 @@ function inventory(data: z.infer<typeof v2>, source: "workspace" | "file") {
     const drafts = new Set<string>();
     for (const s of c.sessions ?? []) {
       question(s.question, true);
+      if (s.question.catalog) {
+        const mapped = mapResponses(s.question.catalog, s.catalogResponses ?? {});
+        const fields = s.question.catalog.format.steps.flatMap(step => step.sections.flatMap(section => section.fields));
+        check(Object.entries(s.catalogResponses ?? {}).every(([id, value]) => {
+          const field = fields.find(f => f.id === id);
+          if (!field) return false;
+          if (field.kind === "excalidraw") {
+            const parsed = scene.safeParse(value);
+            return parsed.success && parsed.data === value;
+          }
+          if (field.kind === "multi-select") return Array.isArray(value) && new Set(value).size === value.length &&
+            value.every(id => field.options?.some(option => option.id === id));
+          return typeof value === "string" && (!field.options || !value || field.options.some(option => option.id === value));
+        }) && s.answer === mapped.answer && (!s.finished || !mapped.missing.length), "catalog responses");
+      } else check(!s.catalogResponses, "catalog responses");
       check(!s.role || (roles.has(s.role) && (!s.question.roles.length || s.question.roles.includes(s.role))), "practice session roles");
       if (s.round) {
         const type = expected.get(s.round);
