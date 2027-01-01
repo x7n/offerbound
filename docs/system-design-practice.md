@@ -36,7 +36,9 @@ outside this workflow.
   store no theme. Excalidraw adapts shape colors for display in Dark, so the
   same shape looks different in each theme while its saved color stays the same.
 
-The practice flow was informed by the
+The section order, jump links and progress markers draw on
+[Roundbook DesignSteps](https://github.com/x7n/interview-roundbook/blob/c0e1948755d3e50da70618c30c42dfca1adf71e7/ui/src/DesignSteps.tsx),
+which credits the
 [Hello Interview delivery framework](https://www.hellointerview.com/learn/system-design/in-a-hurry/delivery).
 Offerbound supplies its own section instructions and scoring rubrics.
 
