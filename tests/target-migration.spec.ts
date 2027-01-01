@@ -114,6 +114,22 @@ test("the regular Settings build omits target migration", async ({ page }) => {
   await expect(page.getByRole("heading", { name: "Mac target migration test" })).toHaveCount(0);
 });
 
+test("regular General saves and notifies during the change event", async ({ page }) => {
+  test.skip(enabled, "The regular Settings build uses synchronous preference writes.");
+  await page.goto("/agents");
+  await expect(page.getByLabel("Appearance")).toBeVisible();
+  const result = await page.getByLabel("Appearance").evaluate((field: HTMLSelectElement) => {
+    let observed: string | null = null;
+    window.addEventListener("preferenceschange", () => {
+      observed = localStorage.getItem("offerbound.preferences.v1");
+    }, { once: true });
+    field.value = "dark";
+    field.dispatchEvent(new Event("change", { bubbles: true }));
+    return observed && JSON.parse(observed).appearance;
+  });
+  expect(result).toBe("dark");
+});
+
 test.describe("test-gated target migration", () => {
   test.skip(!enabled, "Requires a migration test build.");
 
@@ -224,6 +240,78 @@ test.describe("test-gated target migration", () => {
         }
       });
     }
+  }
+
+  test("an edit interrupted before its journal commits leaves the destination eligible", async ({ page, browser }) => {
+    const archive = await source(page);
+    const destination = await browser.newContext({ baseURL: new URL(page.url()).origin });
+    try {
+      let writer = await destination.newPage();
+      await writer.goto("/agents");
+      await writer.evaluate(() => {
+        const transaction = IDBDatabase.prototype.transaction;
+        IDBDatabase.prototype.transaction = function(...args) {
+          if (this.name === "offerbound-target-migration") throw Error("Renderer interrupted");
+          return transaction.apply(this, args);
+        };
+      });
+      await writer.getByLabel("Appearance").selectOption("dark");
+      await expect(writer.getByText(/Could not save/)).toBeVisible();
+      await writer.close();
+      writer = await destination.newPage();
+      await writer.goto("/agents");
+      await expect(writer.getByLabel("Appearance")).toHaveValue("light");
+      await preview(writer, archive);
+      await writer.getByRole("button", { name: "Import targets" }).click();
+      await expect(writer.getByText("Target import complete.")).toBeVisible();
+    } finally {
+      await destination.close();
+    }
+  });
+
+  for (const edit of ["target", "preferences"]) {
+    test(`relaunch replays an interrupted ${edit} edit before checking eligibility`, async ({ page, browser }) => {
+      const archive = await source(page);
+      const destination = await browser.newContext({ baseURL: new URL(page.url()).origin });
+      try {
+        let writer = await destination.newPage();
+        await writer.goto(edit === "target" ? "/targets" : "/agents");
+        if (edit === "target") {
+          await writer.getByRole("button", { name: "Add target" }).click();
+          await writer.getByLabel("Company name").fill("Interrupted Synthetic Edit");
+        }
+        const storageKey = edit === "target" ? key : "offerbound.preferences.v1";
+        await writer.evaluate(storageKey => {
+          const write = Storage.prototype.setItem;
+          Storage.prototype.setItem = function(key, value) {
+            if (key === storageKey) {
+              // The durable edit exists. Simulate the renderer dying before
+              // applying it or being able to remove its journal.
+              IDBDatabase.prototype.transaction = () => { throw Error("Renderer interrupted"); };
+              throw Error("Renderer interrupted");
+            }
+            write.call(this, key, value);
+          };
+        }, storageKey);
+        if (edit === "target") await writer.getByRole("button", { name: "Save target" }).click();
+        else await writer.getByLabel("Appearance").selectOption("dark");
+        await expect(writer.getByText(/Could not save/)).toBeVisible();
+        expect(await writer.evaluate(key => localStorage.getItem(key), storageKey)).toBeNull();
+        await writer.close();
+
+        writer = await destination.newPage();
+        await writer.goto("/agents");
+        await expect.poll(() => writer.evaluate(key => localStorage.getItem(key), storageKey))
+          .toContain(edit === "target" ? "Interrupted Synthetic Edit" : "dark");
+        if (edit === "target")
+          expect(await inventory(writer)).toMatchObject([{ name: "Interrupted Synthetic Edit" }]);
+        else await expect(writer.getByLabel("Appearance")).toHaveValue("dark");
+        await pick(writer, archive);
+        await expect(writer.getByText("Choose an empty workspace before importing.")).toBeVisible();
+      } finally {
+        await destination.close();
+      }
+    });
   }
 
   test("malformed ZIPs and records are rejected before preview", async ({ page, browser }) => {

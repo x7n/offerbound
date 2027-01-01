@@ -2,10 +2,14 @@ import { openDB, type DBSchema } from "idb";
 
 // WebKit can grant a Web Lock before it delivers the previous renderer's
 // Web Storage changes. Keep the migration decision in IndexedDB.
-type Fence = { kind: "edit" }
+export type StorageWrite = { key: string; value: string };
+
+type SettledEdit = { kind: "edit" } | { kind: "published"; id: string };
+type Fence = SettledEdit
+  | { kind: "writing"; writes: StorageWrite[]; previous?: SettledEdit }
+  | { kind: "legacy"; id: string; previous?: SettledEdit }
   | { kind: "reserved"; id: string }
-  | { kind: "committed"; id: string; plan: string }
-  | { kind: "published"; id: string };
+  | { kind: "committed"; id: string; plan: string };
 
 interface MigrationFence extends DBSchema {
   workspace: { key: string; value: Fence };
@@ -14,14 +18,23 @@ interface MigrationFence extends DBSchema {
 const key = "workspace";
 const database = "offerbound-target-migration";
 
-export async function hasWorkspaceFence() {
-  if (!(await indexedDB.databases()).some(entry => entry.name === database)) return false;
+async function readFence() {
+  if (!(await indexedDB.databases()).some(entry => entry.name === database)) return undefined;
   const db = await openDB<MigrationFence>(database, undefined, {
     upgrade(_db, _old, _next, tx) { tx.abort(); },
   });
   try {
-    return !!await db.get("workspace", key);
+    return await db.get("workspace", key);
   } finally { db.close(); }
+}
+
+export async function hasWorkspaceFence() {
+  return !!await readFence();
+}
+
+export async function pendingWorkspaceEdit() {
+  const fence = await readFence();
+  return fence?.kind === "writing" ? fence.writes : undefined;
 }
 
 async function edit<T>(run: (current: Fence | undefined) => { value?: Fence; result: T }) {
@@ -41,18 +54,39 @@ async function edit<T>(run: (current: Fence | undefined) => { value?: Fence; res
   } finally { db.close(); }
 }
 
-export async function fenceWorkspaceEdit(generation: string | null) {
-  return edit(current => {
-    if (current?.kind === "reserved" || current?.kind === "committed" ||
-        (current?.kind === "published" && generation === null))
-      return { value: current, result: "blocked" as const };
-    if (current) return { value: current, result: "existing" as const };
-    return { value: { kind: "edit" }, result: "added" as const };
-  });
+function canWrite(current: Fence | undefined, generation: string | null): current is SettledEdit | undefined {
+  return !current || current.kind === "edit" ||
+    (current.kind === "published" && generation !== null);
 }
 
-export function releaseFailedEdit() {
-  return edit(current => ({ value: current?.kind === "edit" ? undefined : current, result: undefined }));
+export function beginWorkspaceEdit(generation: string | null, writes: StorageWrite[]) {
+  return edit(current => canWrite(current, generation)
+    ? { value: { kind: "writing", writes, previous: current }, result: true }
+    : { value: current, result: false });
+}
+
+export function finishWorkspaceEdit(committed: boolean) {
+  return edit(current => ({
+    value: current?.kind === "writing"
+      ? current.previous ?? (committed ? { kind: "edit" } : undefined)
+      : current,
+    result: undefined,
+  }));
+}
+
+export function beginLegacyPublication(id: string, generation: string | null) {
+  return edit(current => canWrite(current, generation)
+    ? { value: { kind: "legacy", id, previous: current }, result: true }
+    : { value: current, result: false });
+}
+
+export function finishLegacyPublication(id: string, committed: boolean) {
+  return edit(current => ({
+    value: current?.kind === "legacy" && current.id === id
+      ? current.previous ?? (committed ? { kind: "edit" } : undefined)
+      : current,
+    result: undefined,
+  }));
 }
 
 export function reserveTargetGeneration(id: string) {
@@ -72,13 +106,14 @@ export function commitTargetGeneration(id: string, plan: string) {
 export function targetGeneration(id: string) {
   return edit(current => ({
     value: current,
-    result: current?.kind !== "edit" && current?.id === id ? current : undefined,
+    result: (current?.kind === "reserved" || current?.kind === "committed" ||
+      current?.kind === "published") && current.id === id ? current : undefined,
   }));
 }
 
 export function finishTargetGeneration(id: string, committed: boolean) {
   return edit(current => {
-    if (current?.kind === "edit" || current?.id !== id) return { value: current, result: undefined };
+    if (!current || !("id" in current) || current.kind === "legacy" || current.id !== id) return { value: current, result: undefined };
     return { value: committed ? { kind: "published", id } : undefined, result: undefined };
   });
 }

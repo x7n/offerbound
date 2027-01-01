@@ -41,8 +41,10 @@ Preview validates the archive and checks Plan, General preferences,
 Resume and Experience for an empty destination. Import checks again
 under the exclusive library lock and the workspace writer lock.
 
-In the gated build, Plan and General writes record an edit in IndexedDB
-before saving. WebKit can grant a writer lock before the previous
+In the gated build, Plan and General writes journal their new value in
+IndexedDB before writing to Web Storage. Recovery replays an edit whose
+renderer stopped before applying the durable journal. WebKit can grant
+a writer lock before the previous
 renderer’s Web Storage changes arrive. The durable edit record blocks
 import even when the destination renderer has an older view.
 A target generation reservation similarly blocks writes from a renderer
@@ -104,15 +106,17 @@ empty, including General preferences.
 
 ## Issue #135 verification
 
-- The gated build passed 22 Chromium and 11 WebKit checks covering
+- The gated build passed 28 Chromium and 14 WebKit checks covering
   unchanged source storage, stable IDs, fields and order, a role-owned
   goal, and malformed archives.
   Deterministic overlap checks put each writer first for both Plan and
-  General. Recovery checks interrupt staging, the committed generation
-  before the pointer write, and cleanup after publication.
-- The regular build passed 588 desktop and mobile checks covering gate-off
-  Settings, legacy backup, Targets, and workflows that share the Plan writer.
-  A gated legacy backup run passed 32 checks.
+  General. Recovery checks interrupt ordinary edits before and after
+  their durable decision, then interrupt import at staging, before
+  projection of a committed generation, and after publication.
+- The broader regular-build run passed 588 desktop and mobile checks. The
+  final run passed 263 checks covering gate-off Settings, Usage, legacy
+  backup, Targets, and synchronous General notification during the change
+  event. A gated legacy backup run passed 32 checks.
 - A packaged native WKWebView probe used programmatic file selection in
   isolated scratch storage. It exercised Settings preview and confirmation,
   then reopened the role and compared target fields, IDs, order, and goal

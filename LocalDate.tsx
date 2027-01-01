@@ -75,25 +75,24 @@ export function currentDefaults() {
 export function General() {
   const preferences = usePreferences();
   const [error, setError] = useState(false);
-  async function save(change: Partial<typeof preferences>) {
+  function save(change: Partial<typeof preferences>) {
     const workspace = readWorkspace();
-    try {
-      if (!workspace || !await writeWorkspace(() => {
-        if (!workspace.isCurrent()) return false;
-        const defaults = { ...currentDefaults(), ...change };
-        const existing = storedPreferences(localStorage.getItem(preferencesKey));
-        const next = JSON.stringify({
-          ...existing, ...defaults, generation: workspace.plan.defaults?.generation,
-        });
-        if (!workspace.isCurrent()) return false;
-        localStorage.setItem(preferencesKey, next);
-        return true;
-      })) throw Error();
-      window.dispatchEvent(new Event("preferenceschange"));
-      setError(false);
-    } catch {
-      setError(true);
-    }
+    if (!workspace) return setError(true);
+    const saved = writeWorkspace(() => {
+      if (!workspace.isCurrent()) return;
+      const defaults = { ...currentDefaults(), ...change };
+      const existing = storedPreferences(localStorage.getItem(preferencesKey));
+      const value = JSON.stringify({
+        ...existing, ...defaults, generation: workspace.plan.defaults?.generation,
+      });
+      if (!workspace.isCurrent()) return;
+      return {
+        writes: [{ key: preferencesKey, value }],
+        onCommit: () => window.dispatchEvent(new Event("preferenceschange")),
+      };
+    });
+    if (typeof saved === "boolean") setError(!saved);
+    else void saved.then(ok => setError(!ok));
   }
   return (
     <section className="panel preferences">

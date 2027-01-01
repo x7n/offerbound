@@ -1,7 +1,7 @@
 import { savedCheck } from "./checks";
 import { revisions, sameRunbook } from "./rubric";
 import { isImportedStory, requiresCitation, reviewLink } from "./evaluation";
-import { settlePlan, settleTargetPlan, readWorkspace, type Plan } from "../plan";
+import { recoverWorkspaceEdit, settleLegacyPlan, settleTargetPlan, readWorkspace, type Plan } from "../plan";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { z } from "zod";
 
@@ -458,7 +458,7 @@ export async function settleRestore(db: Database) {
   if (!pending) return;
   const committed = pending.kind === "target-migration"
     ? await settleTargetPlan(pending.id, pending.previous)
-    : settlePlan(pending.id, pending.previous);
+    : await settleLegacyPlan(pending.id, pending.previous);
   if (pending.shared) {
     const experience = await openExperience();
     try {
@@ -503,6 +503,7 @@ export async function hasPendingRestore() {
 
 export function recoverTargetMigration() {
   return navigator.locks.request(libraryLock, async () => {
+    await recoverWorkspaceEdit();
     const db = await existingRestoreLibrary();
     if (!db) return;
     try {
