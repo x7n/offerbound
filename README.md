@@ -648,6 +648,7 @@ Run `npm run lint`, `npm run typecheck`, `npm run build`,
 production build on port 3920 in fresh desktop and mobile contexts.
 Set `OFFERBOUND_TEST_PORT` to use a different free port.
 Find empty and reloaded screenshots under `test-results/`.
+See [Application CI](docs/application-ci.md) for hosted checks and diagnostics.
 CI simulates provider replies, cancellation timing and failure. With the
 local server running and both CLIs signed in, run
 `OFFERBOUND_LIVE=1 npx playwright test tests/agents.spec.ts --workers=1`
