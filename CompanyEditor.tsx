@@ -11,7 +11,7 @@ import type { Company, Plan } from "./plan";
 export type Context = {
   company: Company;
   plan: Plan;
-  update: (company: Company, resolvedPosting?: string) => boolean;
+  update: (company: Company, resolvedPosting?: string) => Promise<boolean>;
 };
 export function put<T extends { id: string }>(items: T[] = [], item: T) {
   return items.some((i) => i.id === item.id)

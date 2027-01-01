@@ -48,7 +48,7 @@ type Check = Pick<Card, "name" | "expectation" | "signal">;
 type Props = {
   plan: PracticeProps["plan"];
   company?: Company;
-  persist: (sessions: Session[], practice?: Company["practice"]) => boolean;
+  persist: (sessions: Session[], practice?: Company["practice"]) => Promise<boolean>;
   initial: Session;
   onDraftChange?: (id: string) => void;
   label: string;
@@ -155,7 +155,7 @@ export function SessionHistory({
   company?: Company;
   session: Session;
   view?: (s: Session) => void;
-  restart?: (s: Session) => boolean;
+  restart?: (s: Session) => Promise<boolean>;
 }) {
   const [copied, setCopied] = useState(false);
   const s = behaviorSnapshot(saved, company);
@@ -185,7 +185,7 @@ export function SessionHistory({
       <Reports session={s} />
       {view && !s.evaluated && s.question.type !== "Coding" &&
         <button onClick={() => view(saved)}>View submission</button>}
-      {restart && <button onClick={() => setCopied(restart(s))}>Restart from this version</button>}
+      {restart && <button onClick={async () => setCopied(await restart(s))}>Restart from this version</button>}
       {copied && <p role="status">Draft saved. Resume it from {s.round ? s.label : "the question list"}.</p>}
       {!!s.receipts?.length && <details>
         <summary>Earlier request receipts</summary>
@@ -242,10 +242,13 @@ export function PracticeWorkspace({
     (!!s.role && !role) ||
     (!!s.round &&
       (!round || (round.type !== "Other" && round.type !== s.question.type)));
-  function save(next: Session, selectedResult?: Report | Evaluation) {
+  const saveSequence = useRef(0);
+  async function save(next: Session, selectedResult?: Report | Evaluation) {
     if (conflict) return false;
     next = { ...next, practiceRole };
     const pending = next;
+    const sequence = ++saveSequence.current;
+    if (!next.finished) setSession(next);
     if (next.finished) next = submitted({
       ...next,
       submittedTarget: { company: company?.name, role: role?.title, label: target(company, next) },
@@ -281,15 +284,15 @@ export function PracticeWorkspace({
         ...(company.practice ?? []),
       ];
     }
-    const ok = persist(updated, practice);
+    const ok = await persist(updated, practice);
     if (ok) {
       if (!stored && !discard && !next.finished) onDraftChange?.(next.id);
       setStored(discard ? undefined : session.parse(next));
     }
-    setDraftUnsaved(!ok);
-    setSession(
-      ok ? next : { ...pending, finished: undefined, evaluated: undefined },
-    );
+    if (sequence === saveSequence.current) {
+      setDraftUnsaved(!ok);
+      setSession(ok ? next : { ...pending, finished: undefined, evaluated: undefined });
+    }
     return ok;
   }
   function switchDraft(value?: Level) {
@@ -308,10 +311,10 @@ export function PracticeWorkspace({
     } : copyDraft(s, id, value, title);
     openDraft(next);
   }
-  function openDraft(next: Session) {
+  async function openDraft(next: Session) {
     // An explicit target selection is itself resumable, even if the
     // previous level only retains request history after the text was cleared.
-    if (!persist(put(drafts, next), company?.practice)) {
+    if (!await persist(put(drafts, next), company?.practice)) {
       window.alert("Could not save this draft. Your previous draft is unchanged.");
       return;
     }
@@ -322,11 +325,11 @@ export function PracticeWorkspace({
 
     onDraftChange?.(next.id);
   }
-  function attach(result: Session) {
+  async function attach(result: Session) {
     if (!selected || selected.evaluated || !selected.finished || submissionChanged) return false;
     const next = attached(selected, result);
     const practice = company?.practice?.map(p => p.id === next.id ? { ...p, assistance: practiceAssistance(next) } : p);
-    if (!persist(put(sessions, next), practice)) {
+    if (!await persist(put(sessions, next), practice)) {
       setPendingResult(next);
       return false;
     }
@@ -700,7 +703,7 @@ function BehavioralPractice({
             receipt,
             applied: false,
           };
-          save({ ...s, changes: [...s.changes, change] });
+          await save({ ...s, changes: [...s.changes, change] });
           if (change.proposal) setProposal({
             ...change, ...rewrittenParts(s, context, rewriteOrder.parse(feedback).order[0] === 1),
           });
@@ -723,7 +726,7 @@ function BehavioralPractice({
       );
     } finally {
       if (findings.length)
-        save({ ...s, evaluations: [...s.evaluations, evaluation] });
+        await save({ ...s, evaluations: [...s.evaluations, evaluation] });
       controller.current = null;
       setActive(undefined);
     }
@@ -862,9 +865,9 @@ function BehavioralPractice({
             onClick={e => { if (e.detail < 2) void send(consent); }}>Evaluate answer</button>}
           <button
             disabled={disabled || incomplete || !s.answer.trim() || !s.practiceLevel}
-            onClick={() => {
+            onClick={async () => {
               if (
-                !diagramRejected && save({ ...s, finished: date }, current)
+                !diagramRejected && await save({ ...s, finished: date }, current)
               )
                 close();
             }}

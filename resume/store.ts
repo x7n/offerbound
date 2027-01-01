@@ -900,7 +900,7 @@ export type Change = (edit: (draft: Draft) => void) => void;
 export async function recordSubmission(
   { resumeId, versionId }: { resumeId: string; versionId: string },
   lifetime: Draft["lifetime"],
-  persist: () => boolean,
+  persist: () => Promise<boolean>,
 ) {
   return withLibrary(async db => {
     const tx = db.transaction(["drafts", "versions"], "readwrite");
@@ -911,7 +911,7 @@ export async function recordSubmission(
       : "This resume version is no longer available. Review your selection.";
     await tx.done;
     return result;
-  });
+  }, "exclusive");
 }
 
 export function submissions(plan: Plan, id: string) {

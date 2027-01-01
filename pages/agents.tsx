@@ -20,6 +20,7 @@ export default function Settings({
   interviewDefault,
   plan,
   isCurrent,
+  publish,
   save,
   agent,
 }: Workspace & { agent: Agent; interviewDefault: string }) {
@@ -33,7 +34,7 @@ export default function Settings({
         <AgentUsage plan={plan}>
           <Runbooks plan={plan} save={save} interviewDefault={interviewDefault} />
           <General />
-          <Backup plan={plan} save={save} isCurrent={isCurrent} />
+          <Backup plan={plan} save={save} isCurrent={isCurrent} publish={publish} />
           {TargetMigration && <TargetMigration />}
         </AgentUsage>
       </div>

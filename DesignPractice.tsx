@@ -202,7 +202,7 @@ export type PracticeProps = {
   company?: Company;
   plan: Plan;
   label: string;
-  save: (s: Session, result?: Report | Evaluation) => boolean;
+  save: (s: Session, result?: Report | Evaluation) => Promise<boolean>;
   retry: () => void;
   close: () => void;
   conflict: boolean;
@@ -446,7 +446,7 @@ export function DesignPractice({
       if (stale || !workspace.isCurrent())
         setMessage("Plan changed. Result discarded. Review again.");
       else if (report.cards.length)
-        save({
+        await save({
           ...s,
           design: { target, answer, reports: [...reports, report] },
         });
@@ -666,9 +666,9 @@ export function DesignPractice({
         <div className="actions">
           <button
             disabled={disabled || !s.practiceLevel || !inputs.some((row) => row.values.length)}
-            onClick={() => {
+            onClick={async () => {
               if (
-                save({
+                await save({
                   ...s,
                   finished: date,
                   design: { target, answer, reports },

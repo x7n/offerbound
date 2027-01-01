@@ -1600,7 +1600,8 @@ test("restore waits for a prior writer and rejects its outdated preview", async 
       }));
   }));
   await confirmRestore(page);
-  await expect.poll(() => page.evaluate(() => localStorage.getItem("offerbound.plan.v2.pending"))).not.toBeNull();
+  await expect.poll(() => page.evaluate(async () =>
+    (await navigator.locks.query()).pending?.some(lock => lock.name === "offerbound-plan-writers"))).toBe(true);
   await page.evaluate(() => window.dispatchEvent(new Event("finish-edit")));
   await expect(page.getByText(/Workspace changed/)).toBeVisible();
   await page.reload();

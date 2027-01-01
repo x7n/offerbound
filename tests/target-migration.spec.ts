@@ -1,3 +1,4 @@
+import { workspaceWriterLock } from "./workspace";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
@@ -68,6 +69,43 @@ async function preview(page: Page, archive: Buffer) {
   await expect(page.getByText("1 company, 2 roles, 1 goal")).toBeVisible();
 }
 
+
+
+async function holdNextWorkspaceWrite(page: Page) {
+  await page.evaluate(name => {
+    const request = navigator.locks.request.bind(navigator.locks);
+    const state = { held: false, release: () => {} };
+    Reflect.set(window, "migrationWriterBarrier", state);
+    Object.defineProperty(navigator.locks, "request", {
+      value(lockName: string, options: LockOptions | LockGrantedCallback<unknown>, callback?: LockGrantedCallback<unknown>) {
+        const settings = typeof options === "function" ? {} : options;
+        const granted = typeof options === "function" ? options : callback!;
+        if (lockName !== name || state.held) return request(lockName, settings, granted);
+        return request(lockName, settings, async lock => {
+          await new Promise<void>(resolve => {
+            state.release = resolve;
+            state.held = true;
+          });
+          return granted(lock);
+        });
+      },
+    });
+  }, workspaceWriterLock);
+}
+
+async function waitForHeldWrite(page: Page) {
+  await expect.poll(() => page.evaluate(() => !!Reflect.get(window, "migrationWriterBarrier")?.held)).toBe(true);
+}
+
+async function waitForQueuedWrite(page: Page) {
+  await expect.poll(() => page.evaluate(async name =>
+    (await navigator.locks.query()).pending?.some(lock => lock.name === name), workspaceWriterLock)).toBe(true);
+}
+
+async function releaseWrite(page: Page) {
+  await page.evaluate(() => Reflect.get(window, "migrationWriterBarrier")?.release());
+}
+
 const enabled = process.env.NEXT_PUBLIC_OFFERBOUND_MIGRATION_TEST === "1";
 test("the regular Settings build omits target migration", async ({ page }) => {
   test.skip(enabled, "The gated build is tested below.");
@@ -132,6 +170,60 @@ test.describe("test-gated target migration", () => {
         await destination.close();
       }
     });
+  }
+
+  for (const edit of ["target", "preferences"]) {
+    for (const first of ["writer", "import"]) {
+      test(`an overlapping ${edit} edit is serialized when the ${first} holds the writer lock first`, async ({ page, browser }) => {
+        const archive = await source(page);
+        const destination = await browser.newContext({ baseURL: new URL(page.url()).origin });
+        try {
+          const restorePage = await destination.newPage();
+          await restorePage.goto("/agents");
+          await preview(restorePage, archive);
+          const writer = await destination.newPage();
+          await writer.goto(edit === "target" ? "/targets" : "/agents");
+          if (edit === "target") {
+            await writer.getByRole("button", { name: "Add target" }).click();
+            await writer.getByLabel("Company name").fill("Overlapping Synthetic Edit");
+          }
+          const write = () => edit === "target"
+            ? writer.getByRole("button", { name: "Save target" }).click()
+            : writer.getByLabel("Appearance").selectOption("dark");
+          const restore = () => restorePage.getByRole("button", { name: "Import targets" }).click();
+          const holder = first === "writer" ? writer : restorePage;
+          await holdNextWorkspaceWrite(holder);
+          await (first === "writer" ? write() : restore());
+          await waitForHeldWrite(holder);
+          await (first === "writer" ? restore() : write());
+          await waitForQueuedWrite(holder);
+          const contents = () => restorePage.evaluate(({ key, generation }) => ({
+            plan: localStorage.getItem(key), generation: localStorage.getItem(generation),
+            preferences: localStorage.getItem("offerbound.preferences.v1"),
+          }), { key, generation });
+          expect(await contents()).toEqual({ plan: null, generation: null, preferences: null });
+          await expect(writer.getByText(/Could not save/)).toHaveCount(0);
+          await releaseWrite(holder);
+          if (first === "writer") {
+            await expect(restorePage.getByText("Choose an empty workspace before importing.")).toBeVisible();
+            if (edit === "target")
+              await expect(writer.getByRole("heading", { name: "Overlapping Synthetic Edit" })).toBeVisible();
+            else await expect(writer.getByLabel("Appearance")).toHaveValue("dark");
+            const persisted = await contents();
+            expect(persisted.generation).toBeNull();
+            expect(edit === "target" ? persisted.plan : persisted.preferences)
+              .toContain(edit === "target" ? "Overlapping Synthetic Edit" : "dark");
+          } else {
+            await expect(restorePage.getByText("Target import complete.")).toBeVisible();
+            await expect(writer.getByText(/Could not save/)).toBeVisible();
+            expect(await inventory(restorePage)).toEqual(await inventory(page));
+            expect(await contents()).toMatchObject({ plan: null, preferences: null });
+          }
+        } finally {
+          await destination.close();
+        }
+      });
+    }
   }
 
   test("malformed ZIPs and records are rejected before preview", async ({ page, browser }) => {

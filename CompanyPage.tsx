@@ -89,9 +89,9 @@ export default function CompanyPage({
     bankView,
     entry,
     company,
-    update: (updated: Company, resolvedPosting?: string) => {
+    update: async (updated: Company, resolvedPosting?: string) => {
       clearStatus();
-      const ok = save({
+      const ok = await save({
         ...plan,
         companies: put(plan.companies, updated),
         pendingLinks: plan.pendingLinks?.filter((url) => url !== resolvedPosting),
@@ -155,7 +155,7 @@ export default function CompanyPage({
     if (mode) dialog.current?.showModal();
   }, [mode]);
 
-  function submit(data: FormData) {
+  async function submit(data: FormData) {
     if (!draft || stale) return;
     const field = (key: string) => normalizeName(String(data.get(key) ?? ""));
     if (editing && linked)
@@ -202,7 +202,7 @@ export default function CompanyPage({
     }
     const running = mode === "goal" && role ? processDraft.current : null;
     if (
-      !save({
+      !await save({
         ...plan,
         companies: plan.companies.map((c) =>
           c.id === company.id ? updated : c,
@@ -287,7 +287,7 @@ export default function CompanyPage({
         {["Overview","Process","Questions","Applications","Runbook","Openings"].map(v => (
           <Link key={v}
             onNavigate={v === "Process" ? processLink.onNavigate :
-              v === "Overview" && role ? targetLink(navigation, company, role).onNavigate : undefined}
+              v === "Overview" && role ? targetLink(navigation, company, role, undefined, targetUrl(company)).onNavigate : undefined}
             href={v === "Process" ? processLink.href + (processRole ? "" : "&view=Process") :
               v === "Overview" ? targetUrl(company) : setupUrl(company, role, origin, v)}
             aria-current={v === view ? "page" : undefined}>

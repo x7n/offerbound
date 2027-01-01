@@ -132,7 +132,7 @@ export default function Intake({
     if (
       !existing &&
       !pending.includes(source) &&
-      !save({ ...plan, pendingLinks: [source, ...pending] })
+      !await save({ ...plan, pendingLinks: [source, ...pending] })
     )
       return setFeedback(storageError);
     if (action === "submit") setValue("");
@@ -150,7 +150,7 @@ export default function Intake({
         !latest.plan.pendingLinks?.includes(source)
       )
         return setFeedback({ source });
-      if (!latest.save(savePosting(latest.plan, source, data)))
+      if (!await latest.save(savePosting(latest.plan, source, data)))
         return setFeedback(storageError);
       setFeedback({ source, saved: true });
     } finally {
@@ -223,9 +223,9 @@ export default function Intake({
                 type="button"
                 className="quiet"
                 disabled={!!reading}
-                onClick={() => {
+                onClick={async () => {
                   setFeedback(
-                    save({
+                    await save({
                       ...plan,
                       pendingLinks: pending.filter((url) => url !== item),
                     })

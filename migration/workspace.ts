@@ -1,6 +1,6 @@
 import { openDB } from "idb";
 import { preferencesKey } from "../LocalDate";
-import { activeGeneration, publishRestore, readPlanStorage, readWorkspace, restorePending } from "../plan";
+import { activeGeneration, readPlanStorage, readWorkspace, restorePending } from "../plan";
 import { hasPendingRestore, libraryLock, settleRestore, withLibrary } from "../resume/store";
 import { inspectArchive, makeArchive, restoreTargets, targetRecords } from "./archive";
 
@@ -21,10 +21,10 @@ export async function exportTargets() {
   return makeArchive(data);
 }
 
-function emptyPlan(ignorePending = false) {
+function emptyPlan() {
   const raw = readPlanStorage();
   if (raw === false || activeGeneration() !== null ||
-      (!ignorePending && restorePending()) || localStorage.getItem(preferencesKey) !== null) throw new MigrationError(emptyRequired);
+      restorePending() || localStorage.getItem(preferencesKey) !== null) throw new MigrationError(emptyRequired);
   if (raw !== null) {
     const parsed = JSON.parse(raw);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed) ||
@@ -81,12 +81,11 @@ export async function importTargets({ data, isCurrent }: Awaited<ReturnType<type
     ]);
     let committed = false;
     try {
-      await publishRestore(id, () => {
-        emptyPlan(true);
-        if (!isCurrent() || !workspace.save({ ...workspace.plan, companies, restoreId: id }))
-          throw new MigrationError("Could not publish the target archive. Preview it again.");
-        committed = true;
+      committed = await workspace.publish({ ...workspace.plan, companies, restoreId: id }, () => {
+        emptyPlan();
+        if (!isCurrent()) throw new MigrationError(emptyRequired);
       });
+      if (!committed) throw new MigrationError("Could not publish the target archive. Preview it again.");
     } finally {
       // If the tab closes before cleanup, the next library opener recovers.
       await settleRestore(db).catch(error => {

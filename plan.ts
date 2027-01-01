@@ -230,7 +230,8 @@ export function defaultModel(plan: Pick<Plan, "connections" | "tests" | "profile
 export type Workspace = {
   plan: Plan;
   isCurrent: () => boolean;
-  save: (next: Plan, onCommit?: (isCurrent: () => boolean) => void) => boolean;
+  save: (next: Plan, onCommit?: (isCurrent: () => boolean) => void) => Promise<boolean>;
+  publish: (next: Plan, check: () => void) => Promise<boolean>;
 };
 
 const tenantKey = "offerbound.watch.tenant";
@@ -255,12 +256,8 @@ export function watchConfirmed(body: string, received = false) {
   return confirmedBody === body || localStorage.getItem(acknowledgedWatch) === body;
 }
 
-export function startWatch(start: () => boolean) {
-  return navigator.locks.request("offerbound.first-watch", () => {
-    if (localStorage.getItem(tenantKey) === null)
-      localStorage.setItem(tenantKey, crypto.randomUUID());
-    return start();
-  });
+export function startWatch(start: () => Promise<boolean>) {
+  return navigator.locks.request("offerbound.first-watch", start);
 }
 
 export function ownsWatch(token: string) {
@@ -291,16 +288,12 @@ export function restorePending() {
   return localStorage.getItem(pendingKey) !== null;
 }
 
-export function publishRestore(id: string, commit: () => void) {
-  localStorage.setItem(pendingKey, id);
-  return navigator.locks.request(writerLock, commit);
-}
-
-export function writeWorkspace(isCurrent: () => boolean, storageKey: string, value: string) {
-  void navigator.locks.request(writerLock, { mode: "shared" }, () => undefined);
-  if (localStorage.getItem(pendingKey) !== null || !isCurrent()) return false;
-  localStorage.setItem(storageKey, value);
-  return true;
+export async function writeWorkspace(write: () => boolean) {
+  try {
+    return await navigator.locks.request(writerLock, () => !restorePending() && write());
+  } catch {
+    return false;
+  }
 }
 
 export function settlePlan(id: string, previous?: string | null) {
@@ -360,46 +353,62 @@ export function readWorkspace(
     if (tenant && !plan.monitor)
       plan.monitor = identity.parse({ token: tenant, revision: 1, dismissed: [] });
     const isCurrent = () => readPlanStorage() === raw;
+    function commit(next: Plan, onCommit?: (isCurrent: () => boolean) => void) {
+      try {
+        const parsed = schema.safeParse(next);
+        if (!parsed.success || !isCurrent()) return false;
+        parsed.data.destinationRevision =
+          evaluationKey(defaultModel(plan)) === evaluationKey(defaultModel(parsed.data))
+            ? plan.destinationRevision
+            : crypto.randomUUID();
+        const watches = projection(parsed.data);
+        if (JSON.stringify(watches) !== JSON.stringify(projection(plan))) {
+          const acknowledged = watchConfirmed(syncBody(plan).body);
+          let token = plan.monitor?.token ?? localStorage.getItem(tenantKey);
+          if (token === null) {
+            token = crypto.randomUUID();
+            localStorage.setItem(tenantKey, token);
+          }
+          parsed.data.monitor = {
+            token: identity.shape.token.parse(token),
+            previous: acknowledged && plan.monitor
+              ? plan.monitor.revision
+              : plan.monitor?.previous ?? 0,
+            revision: (plan.monitor?.revision ?? 0) + 1,
+            dismissed: parsed.data.monitor?.dismissed ?? [],
+            withdrawalsOnly: plan.monitor?.withdrawalsOnly,
+          };
+        }
+        const serialized = JSON.stringify(parsed.data);
+        const previous = activeGeneration();
+        const id = parsed.data.restoreId;
+        if (id !== plan.restoreId) {
+          if (!id || localStorage.getItem(pendingKey) !== id || !isCurrent()) return false;
+          localStorage.setItem(generationPlan(id), serialized);
+          if (!isCurrent()) return false;
+          localStorage.setItem(generationKey, id);
+        } else localStorage.setItem(generationPlan(previous), serialized);
+        onCommit?.(() => readPlanStorage() === serialized);
+        notifyPlanChange();
+        return true;
+      } catch {
+        return false;
+      }
+    }
     return {
       plan,
       isCurrent,
       save(next, onCommit) {
-        try {
-          const parsed = schema.safeParse(next);
-          if (!parsed.success || !isCurrent()) return false;
-          parsed.data.destinationRevision =
-            evaluationKey(defaultModel(plan)) === evaluationKey(defaultModel(parsed.data))
-              ? plan.destinationRevision
-              : crypto.randomUUID();
-          const watches = projection(parsed.data);
-          if (JSON.stringify(watches) !== JSON.stringify(projection(plan))) {
-            const acknowledged = watchConfirmed(syncBody(plan).body);
-            parsed.data.monitor = {
-              token: plan.monitor?.token ??
-                identity.shape.token.parse(localStorage.getItem(tenantKey)),
-              previous: acknowledged && plan.monitor
-                ? plan.monitor.revision
-                : plan.monitor?.previous ?? 0,
-              revision: (plan.monitor?.revision ?? 0) + 1,
-              dismissed: parsed.data.monitor?.dismissed ?? [],
-              withdrawalsOnly: plan.monitor?.withdrawalsOnly,
-            };
-          }
-          const serialized = JSON.stringify(parsed.data);
-          const previous = activeGeneration();
-          const id = parsed.data.restoreId;
-          if (id !== plan.restoreId) {
-            if (!id || localStorage.getItem(pendingKey) !== id || !isCurrent()) return false;
-            localStorage.setItem(generationPlan(id), serialized);
-            if (!isCurrent()) return false;
-            localStorage.setItem(generationKey, id);
-          } else if (!writeWorkspace(isCurrent, generationPlan(previous), serialized)) return false;
-          onCommit?.(() => readPlanStorage() === serialized);
-          notifyPlanChange();
-          return true;
-        } catch {
-          return false;
-        }
+        return writeWorkspace(() => next.restoreId === plan.restoreId && commit(next, onCommit));
+      },
+      publish(next, check) {
+        const id = next.restoreId;
+        if (!id || id === plan.restoreId) return Promise.resolve(false);
+        return navigator.locks.request(writerLock, () => {
+          check();
+          localStorage.setItem(pendingKey, id);
+          return commit(next);
+        });
       },
     };
   } catch {

@@ -38,8 +38,9 @@ export function CompanyOverview({
   const applications = targetUrl(company) + "&view=Applications";
   const applicationUrl = (id: string, role: string) =>
     applications + "&role=" + role + "&application=" + id;
-  const selectRole = (id: string) =>
-    targetLink(navigation, company, company.roles.find(r => r.id === id)).onNavigate;
+  const roundUrl = next && applicationUrl(next.app.id, next.app.role) + "&interview=" + next.schedule.id;
+  const selectRole = (id: string, href: string) =>
+    targetLink(navigation, company, company.roles.find(r => r.id === id), undefined, href).onNavigate;
   if (!company.roles.length) {
     return (
       <section className="panel">
@@ -74,7 +75,7 @@ export function CompanyOverview({
       {displayed.map((a) => (
         <div className={styles.row} key={a.id}>
           <div>
-            <Link href={applicationUrl(a.id, a.role)} onNavigate={selectRole(a.role)}>
+            <Link href={applicationUrl(a.id, a.role)} onNavigate={selectRole(a.role, applicationUrl(a.id, a.role))}>
               {applicationLabel(company, a)}
             </Link>
             <small>{roleLabel(company, a.role)}</small>
@@ -105,12 +106,8 @@ export function CompanyOverview({
           </div>
           <Link
             className="primary"
-            onNavigate={selectRole(next.app.role)}
-            href={
-              applicationUrl(next.app.id, next.app.role) +
-              "&interview=" +
-              next.schedule.id
-            }
+            onNavigate={selectRole(next.app.role, roundUrl!)}
+            href={roundUrl!}
           >
             Open round →
           </Link>

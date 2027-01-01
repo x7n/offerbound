@@ -75,15 +75,18 @@ export function currentDefaults() {
 export function General() {
   const preferences = usePreferences();
   const [error, setError] = useState(false);
-  function save(change: Partial<typeof preferences>) {
+  async function save(change: Partial<typeof preferences>) {
+    const workspace = readWorkspace();
     try {
-      const workspace = readWorkspace();
-      if (!workspace) throw Error();
-      const defaults = { ...currentDefaults(), ...change };
-      const existing = storedPreferences(localStorage.getItem(preferencesKey));
-      if (!writeWorkspace(workspace.isCurrent, preferencesKey, JSON.stringify({
-        ...existing, ...defaults, generation: workspace.plan.defaults?.generation,
-      }))) throw Error();
+      if (!workspace || !await writeWorkspace(() => {
+        if (!workspace.isCurrent()) return false;
+        const defaults = { ...currentDefaults(), ...change };
+        const existing = storedPreferences(localStorage.getItem(preferencesKey));
+        localStorage.setItem(preferencesKey, JSON.stringify({
+          ...existing, ...defaults, generation: workspace.plan.defaults?.generation,
+        }));
+        return true;
+      })) throw Error();
       window.dispatchEvent(new Event("preferenceschange"));
       setError(false);
     } catch {

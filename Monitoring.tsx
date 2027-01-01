@@ -127,7 +127,7 @@ export function Monitoring({
     : current?.confirmed || current?.storageFailed
       ? "offline"
       : "unsynced";
-  function retry() {
+  async function retry() {
     if (token && !ownsWatch(token)) {
       setSnapshot({ body, keyMismatch: true });
       return;
@@ -142,7 +142,7 @@ export function Monitoring({
       conflict !== undefined &&
       Number.isSafeInteger(conflict) &&
       conflict >= 0 &&
-      latest.save({
+      await latest.save({
         ...latest.plan,
         monitor: {
           ...monitor,
@@ -349,22 +349,18 @@ export function Controls({ company, update, plan }: Context) {
                 "Enter a hosted Greenhouse board URL without a job path or query.",
               );
             setError("");
-            const start = () =>
-              update({
-                ...company,
-                restoredWatch: undefined,
-                monitor: {
-                  board,
-                  cadence: data.get("cadence") as Config["cadence"],
-                  paused: false,
-                },
-              });
-            if (plan.monitor) {
-              start();
-              return;
-            }
+            const start = () => update({
+              ...company,
+              restoredWatch: undefined,
+              monitor: {
+                board,
+                cadence: data.get("cadence") as Config["cadence"],
+                paused: false,
+              },
+            });
             try {
-              await startWatch(start);
+              if (plan.monitor) await start();
+              else await startWatch(start);
             } catch {
               setError(
                 "Could not coordinate the first watch across tabs. Use a browser with Web Locks enabled.",
@@ -449,7 +445,7 @@ function MatchCard({
     } else {
       finish(
         !!findOpening(latest.plan, source) ||
-          latest.save(
+          await latest.save(
             savePosting(
               latest.plan,
               source,
@@ -496,11 +492,11 @@ function MatchCard({
         <button
           disabled={busy}
           className="quiet"
-          onClick={() => {
+          onClick={async () => {
             const monitor = plan.monitor;
             if (monitor)
               finish(
-                save({
+                await save({
                   ...plan,
                   monitor: {
                     ...monitor,
