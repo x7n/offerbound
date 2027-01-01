@@ -87,7 +87,14 @@ test("the local server records every evaluation without its content", async ({ p
     total_cost_usd: 0.04, modelUsage: { [sonnet]: {} },
   });
   await writeFile(join(bin, "claude"), `#!/bin/sh
-if grep -q "hold this" ; then touch "$HOME/held"; exec sleep 60; fi
+input=$(cat)
+case "$input" in
+  *"hold this"*) exec sleep 60 ;;
+  *"hold across clear"*)
+    touch "$HOME/held"
+    until test -f "$HOME/release"; do sleep 0.05; done
+    ;;
+esac
 cat <<'RESULT'
 ${claude}
 RESULT
@@ -112,6 +119,7 @@ RESULT
   const began = Date.now();
   let stop = await start();
   let first;
+  let afterClear;
   try {
     expect((await request.post(origin + "/local-usage", {
       headers: { "Content-Type": "application/json", origin: "http://example.com" }, data: "null",
@@ -149,16 +157,27 @@ RESULT
     const usage = page.getByRole("region", { name: "AI usage" });
     await expect(usage.getByText("2 of 3 AI calls have unknown costs.")).toBeVisible();
     await expect(usage.getByRole("button", { name: /^Behavioral answer evaluation, Spend \$0.04/ })).toBeVisible();
+    const late = post("/local-assessment", {
+      provider: "claude", engine: sonnet, coach: criterion("Please hold across clear"),
+    });
+    await expect.poll(() => readFile(join(home, "held"), "utf8").catch(() => undefined)).toBe("");
     await page.getByRole("button", { name: "Clear usage history" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Clear usage history" }).click();
     await expect(usage.getByText("No usage history")).toBeVisible();
+    await writeFile(join(home, "release"), "");
+    expect((await late).status()).toBe(502);
     expect(await (await post("/local-usage", null)).json()).toEqual({ since: first.since, requests: [] });
+    expect((await post("/local-assessment", {
+      provider: "claude", engine: sonnet, coach: criterion("Started after clear"),
+    })).status()).toBe(502);
+    afterClear = await (await post("/local-usage", null)).json();
+    expect(afterClear.requests).toHaveLength(1);
   } finally {
     await stop();
   }
   stop = await start();
   try {
-    expect(await (await post("/local-usage", null)).json()).toEqual({ since: first.since, requests: [] });
+    expect(await (await post("/local-usage", null)).json()).toEqual(afterClear);
   } finally {
     await stop();
   }

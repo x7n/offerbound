@@ -30,9 +30,10 @@ the log already has those requests. If the log cannot be read, the page uses
 saved receipts alone and says so.
 
 Clear usage history in the separate Usage history section requires confirmation
-and an available local server. It deletes the ledger across all dates. The
-browser stores a cutoff so older evaluation receipts do not repopulate this
-report in that browser. The saved evaluations and receipts remain available
+and an available local server. It clears the ledger across all dates, including
+usage from evaluations already running when you clear it. The browser stores
+a cutoff so older evaluation receipts do not repopulate this report in that
+browser. The saved evaluations and receipts remain available
 in their original workflows.
 
 ## What each agent reports
