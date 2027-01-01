@@ -87,7 +87,8 @@ as follows.
   appears only if the whole role passes. Another finding in the role can block
   a removal.
 - **A prompt to evaluate again follows:** partly. The report, when there is one,
-  says to evaluate again. **Evaluate again** stays available.
+  says to evaluate again. The button reads **Evaluate again**, or **Retry
+  unchecked** while some results are not verified.
 
 ## Verification and limits
 
@@ -108,11 +109,12 @@ an outcome for the older department leadership.
   each had two questions in one field. The app accepts one question per
   finding. Evaluate again to retry.
 
-In the same live setup, an English run continued through edit and export. Two
-repeated duties were removed from a 2011 role. The download kept every other
-bullet, all six roles and the section order. A Chinese run stopped at the
-agent check described in [Leaving stories out](#leaving-stories-out), so no
-removal was applied.
+With the final parser, both languages also went through the whole live journey:
+scan, evaluation, edit and export. In each, two repeated duties were removed
+from a 2011 role. The downloads kept every other bullet, all six roles, the
+section order and the headings. In two earlier runs, one per language, the
+agent check described in [Leaving stories out](#leaving-stories-out) blocked
+the removal.
 
 ### Known limits
 
