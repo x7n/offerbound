@@ -20,8 +20,7 @@ outside this workflow.
   from the compact heading. Jump between Requirements & scale, Entities &
   interfaces, High-level architecture and Deep dives on one page. Use
   Previous and Next at the end of a section to move between neighbors.
-  Check marks indicate saved input or diagram evidence. Estimates are
-  suggestions.
+  Check marks indicate saved input or diagram evidence.
   Functional and non-functional requirements and exclusions are separate
   fields. Deep dives repeats the non-functional targets for reference.
   Optional capacity estimates support requirements and scope.
@@ -37,15 +36,11 @@ outside this workflow.
   store no theme. Excalidraw adapts shape colors for display in Dark, so the
   same shape looks different in each theme while its saved color stays the same.
 
-### Framework source and adaptations
-
-[Roundbook DesignSteps](https://github.com/x7n/interview-roundbook/blob/c0e1948755d3e50da70618c30c42dfca1adf71e7/ui/src/DesignSteps.tsx)
-credits Hello Interview and defines the order, time guidance, jump links,
-progress markers and requirement reminders. Its
-[design tests](https://github.com/x7n/interview-roundbook/blob/c0e1948755d3e50da70618c30c42dfca1adf71e7/tests/e2e/design.spec.ts)
-cover editable checklists and a separate optional flow diagram.
-Offerbound keeps its local text fields, one architecture canvas, versioned
-attempts and explicit sharing consent. Capacity estimates are optional.
+The section order, jump links and progress markers draw on
+[Roundbook DesignSteps](https://github.com/x7n/interview-roundbook/blob/c0e1948755d3e50da70618c30c42dfca1adf71e7/ui/src/DesignSteps.tsx),
+which credits the
+[Hello Interview delivery framework](https://www.hellointerview.com/learn/system-design/in-a-hurry/delivery).
+Offerbound supplies its own section instructions and scoring rubrics.
 
 ## Review and assessment
 

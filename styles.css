@@ -34,6 +34,7 @@
   --beam-center: light-dark(#4d9fd0, #9ebfff);
   --beam-end: light-dark(#2f8f83, #a1e3db);
   /* The original Prism hues, matched to each surface. */
+  --chat-prism: url("/prism-chat-light.svg");
   --orbit: #3048a8 #6b3fb5 #9a3f97 #4b2d8f;
   --orbit-dark: #50d2ff #c2b1ff #ec9aff #fff;
   --toolbar-height: 49px;
@@ -47,16 +48,12 @@
   --control-radius: 7px;
   --panel-radius: 8px;
   --control-padding: 7px 14px;
-  --plain-on-light: brightness(0);
-  --plain-on-dark: none;
 }
 @media (prefers-color-scheme: dark) {
   :root[data-appearance="system"] {
     color-scheme: dark;
     --orbit: var(--orbit-dark);
-    --plain-on-light: none;
-    --plain-on-dark: brightness(0) invert(1);
-    --unsupported-opacity: .65;
+    --chat-prism: url("/prism-chat-dark.svg");
   }
 }
 :root[data-appearance="light"] {
@@ -65,9 +62,7 @@
 :root[data-appearance="dark"] {
   color-scheme: dark;
   --orbit: var(--orbit-dark);
-  --plain-on-light: none;
-  --plain-on-dark: brightness(0) invert(1);
-  --unsupported-opacity: .65;
+  --chat-prism: url("/prism-chat-dark.svg");
 }
 * {
   box-sizing: border-box;
@@ -109,6 +104,7 @@ main {
 }
 main:has(.full-width):not(:has([hidden] .full-width)) { padding-right: var(--gutter); }
 main:focus { outline: none; }
+#main:has(~ #floating-chat) { padding-bottom: 76px; }
 .bar,
 nav,
 .actions,
@@ -935,17 +931,6 @@ main > .watch-report { margin: 14px 0; }
 span.agent-chip { background: var(--inset); border-color: var(--line); }
 .agent-chip svg { width: 14px; height: 14px; stroke-width: 3; color: var(--accent); }
 .screen-reader { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.agent-mark {
-  flex: none;
-  width: 18px;
-  height: 18px;
-  background: center / contain no-repeat;
-}
-.agent-mark.mono { filter: brightness(0) opacity(.8); }
-:root[data-appearance="dark"] .agent-mark.mono { filter: none; }
-@media (prefers-color-scheme: dark) {
-  :root[data-appearance="system"] .agent-mark.mono { filter: none; }
-}
 .settings h3 { font-size: .875rem; color: var(--muted); margin: 14px 0 5px; }
 .unsupported {
   display: grid;
@@ -967,8 +952,7 @@ span.agent-chip { background: var(--inset); border-color: var(--line); }
   padding: 2px 0;
   filter: saturate(.55);
 }
-.unsupported .agent-mark.mono { opacity: var(--unsupported-opacity, 1); }
-.unsupported :is(.agent-mark,svg) { width: 15px; height: 15px; }
+.unsupported svg { width: 15px; height: 15px; }
 .test-default { padding: 10px 0; }
 .settings .backup .actions { gap: 8px; margin: 12px 0 4px; }
 .settings .backup .actions button { padding: 7px 10px; }

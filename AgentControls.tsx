@@ -1,5 +1,5 @@
-import { Check } from "lucide-react";
-import { AgentMark, UnsupportedAgents } from "./AgentCatalog";
+import { Braces, Check } from "lucide-react";
+import { UnsupportedAgents } from "./AgentCatalog";
 import { useEffect, useRef, useState } from "react";
 import { normalizeName } from "./NameLookup";
 import { matches } from "./postings";
@@ -405,17 +405,16 @@ export function Connections({
       <div className="agent-chips">
         {ids.map((provider) => {
           const { name, engines } = providers[provider];
-          const mark = <AgentMark logo={provider === "codex" ? "codex" : "claudecode-color"} />;
           return plan.connections.includes(provider) ? (
             <span key={provider} className="agent-chip">
-              {mark}{name}<Check aria-hidden="true" /><span className="screen-reader"> connected</span>
+              <Braces aria-hidden="true" />{name}<Check aria-hidden="true" /><span className="screen-reader"> connected</span>
             </span>
           ) : (
             <button key={provider} type="button" className="agent-chip" disabled={busy}
               aria-describedby="connect-disclosure"
               title={"Connect " + name + " with " + engines[0]}
               onClick={() => connect(provider, engines[0], name)}>
-              {mark}Connect {name}
+              <Braces aria-hidden="true" />Connect {name}
             </button>
           );
         })}

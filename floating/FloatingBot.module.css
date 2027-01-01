@@ -1,0 +1,196 @@
+.launcher, .panel {
+  --chat-edge: max(16px, env(safe-area-inset-right));
+  --chat-bottom: max(16px, env(safe-area-inset-bottom));
+  position: fixed;
+  right: var(--chat-edge);
+  background: var(--canvas);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 5px 16px #11142240;
+  z-index: 21;
+}
+.launcher {
+  bottom: var(--chat-bottom);
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  color: var(--ink);
+}
+.launcher:hover {
+  background: var(--hover);
+}
+.unread {
+  position: absolute;
+  inset: 4px 4px auto auto;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--canvas);
+  border-radius: 50%;
+  background: var(--accent);
+}
+.announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+.prism {
+  display: block;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  background: var(--chat-prism) center / contain no-repeat;
+}
+.panel {
+  bottom: calc(var(--chat-bottom) + 52px);
+  width: min(366px, calc(100% - 16px - var(--chat-edge)));
+  height: min(490px, calc(100dvh - var(--chat-bottom) - 64px));
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  box-shadow: 0 9px 34px #10121b44;
+}
+.panel[hidden] { display: none; }
+.header, .context, .composer { flex: none; }
+.header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 5px 3px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.header h2 {
+  font-size: .9375rem;
+  margin: 0 auto 0 0;
+}
+.header .prism { width: 23px; height: 23px; }
+.header button {
+  min-width: 44px;
+  min-height: 44px;
+  justify-content: center;
+  margin: 0;
+  padding: 0;
+  color: var(--muted);
+  background: transparent;
+}
+.header button:hover { background: var(--hover); }
+.actions:not([hidden]), .historyHeader {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.actions, .notice {
+  padding: 4px 12px;
+  border-bottom: 1px solid var(--line);
+}
+.actions { background: var(--raised); }
+.actions button, .history button, .historyHeader button {
+  min-height: 44px;
+  background: transparent;
+  color: var(--ink);
+}
+.actions button:hover, .history button:hover, .historyHeader button:hover { background: var(--hover); }
+.history button[aria-current] { background: var(--selected); color: var(--on-selected); }
+.historyHeader h3 {
+  margin: 0 auto 0 0;
+  font-size: .9375rem;
+}
+.history {
+  padding: 0;
+  margin: 6px 0 0;
+  list-style: none;
+}
+.history button {
+  width: 100%;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: start;
+}
+.history button span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.history button small { flex: none; color: var(--accent); }
+.context {
+  padding: 6px 12px;
+  max-height: 22%;
+  overflow: auto;
+  border-bottom: 1px solid var(--line);
+  background: var(--toolbar);
+  color: var(--muted);
+  font-size: var(--meta);
+}
+.context strong { margin-right: 5px; color: var(--ink); }
+.scroll {
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  min-height: 0;
+  padding: 12px;
+}
+.question, .answer {
+  margin-bottom: 12px;
+}
+.question :is(p, blockquote), .answer p { white-space: pre-wrap; }
+.answer details ul { margin: 6px 0 0; }
+.question {
+  padding: 8px 10px;
+  background: var(--inset);
+  border-radius: 9px;
+}
+.question small, .answer small, .composer small {
+  color: var(--muted);
+  font-size: var(--meta);
+}
+.panel p, .panel blockquote { margin: 4px 0; }
+.question blockquote {
+  border-inline-start: 2px solid var(--control-edge);
+  padding-inline-start: 8px;
+}
+.suggestions {
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+.suggestions button {
+  width: 100%;
+  min-height: 44px;
+  justify-content: flex-start;
+  text-align: start;
+  background: transparent;
+  color: var(--accent);
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  padding-inline: 3px;
+}
+.suggestions button:hover { background: var(--hover); }
+.composer {
+  padding: 7px 10px;
+  border-top: 1px solid var(--line);
+}
+.composeRow {
+  display: flex;
+  align-items: end;
+  gap: 6px;
+}
+.composer textarea {
+  min-width: 0;
+  min-height: 44px;
+  max-height: 86px;
+  flex: 1;
+  resize: vertical;
+  margin: 0;
+}
+.composer button { min-height: 44px; }
+.attachment textarea { width: 100%; }
+.attachment .preview {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: var(--meta);
+}

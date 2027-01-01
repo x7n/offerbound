@@ -27,6 +27,38 @@ resolves to one of the same two palettes.
 - At 550 px and below, the toolbar is 46 px high and scrolls with the page.
   The sidebar becomes a two-column grid above the page.
 - The sidebar and Openings start open on each load. Neither state is saved.
+- Floating Bot uses the approved neutral Prism with the angled speech-bubble
+  tail at 32 px inside a 44 px launcher. Anchor it 16 px from the lower-right
+  edge, with the chat panel aligned above it. Keep the current page cue directly
+  under the chat header. The panel is nonmodal so a pointer action outside it
+  can close chat and activate the page control in the same interaction.
+
+## Floating Bot conversations
+
+The active conversation, drafts, explicitly attached excerpts and replies
+are stored in the current browser on this workspace origin. History lists
+saved chats, including chats with only a draft. **New chat** opens a blank
+conversation. Opening a saved conversation makes no model request. Usage
+stays in Settings.
+
+Each sent message keeps its original page context. The next message uses
+the current page. A résumé attachment stays scoped to the page where it
+was attached, and résumé turns are excluded from prior model context.
+Browser backups omit Floating Bot conversations.
+
+Closing the panel or navigating within the workspace lets a pending reply
+finish. The launcher shows an unread dot and its accessible name announces
+the reply. Opening that conversation clears its unread state. If the page
+reloads before a reply arrives, use **Restore message** to recover the
+question and send it again when ready. For résumé requests, **Restore message
+and excerpt** reattaches the original excerpt on its original page. If the
+conversation already has a draft or attachment, recovery opens a new chat
+and keeps the original draft in History.
+
+Chat storage uses the browser's shared local storage. Simultaneous edits in
+separate tabs can overwrite each other. A pending model request runs in the
+tab that sent it. Another tab can show the turn as interrupted until the
+sending tab saves the reply.
 
 ## Surfaces and actions
 
