@@ -1,3 +1,4 @@
+import { chatRequest } from "../floating/protocol.ts";
 import { checkRequest } from "../resume/checks.ts";
 import { rewriteRequest } from "../resume/rewrite.ts";
 import { homedir } from "node:os";
@@ -46,10 +47,11 @@ const server = createServer(async (req, res) => {
     return;
   }
   res.setHeader("Content-Security-Policy", "frame-ancestors 'none'");
+  const chat = req.url === "/local-chat";
   const resume = req.url === "/local-resume";
   const watches = req.url === "/local-watches";
   const usage = req.url === "/local-usage";
-  if (!watches && !resume && !usage && req.url !== "/local-assessment")
+  if (!chat && !watches && !resume && !usage && req.url !== "/local-assessment")
     return handle(req, res);
   res.setHeader("Cache-Control", "no-store");
   if (
@@ -101,7 +103,7 @@ const server = createServer(async (req, res) => {
       }
     }
     input = (
-      resume
+      chat ? chatRequest : resume
         ? resumeRequest.or(checkRequest).or(scanRequest).or(fitRequest).or(rewriteRequest)
         : request.or(coaching)
     ).parse(data);
