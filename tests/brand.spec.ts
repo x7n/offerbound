@@ -170,6 +170,22 @@ test("content starts one gutter from the sidebar and lists fill the pane", async
   }
 });
 
+test("Settings keeps its reading width when opened from a list", async ({ page }) => {
+  await page.setViewportSize({ width: 1920, height: 800 });
+  const nav = page.getByRole("navigation", { name: "Sections" });
+  for (const path of ["/targets", "/applications", "/practice"]) {
+    await page.goto(path);
+    await expect(page.locator("main h1").first()).toBeVisible();
+    await nav.getByRole("link", { name: "Settings" }).click();
+    await expect(page.getByRole("heading", { name: "Settings", level: 1 })).toBeVisible();
+    const content = await page.locator("main").evaluate(main => {
+      const style = getComputedStyle(main);
+      return main.getBoundingClientRect().width - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+    });
+    expect(content, `Settings from ${path}`).toBeCloseTo(960, 0);
+  }
+});
+
 test("Settings keeps readable text, focus and hover states in Light and Dark", async ({ page }, info) => {
   await page.route("**/local-usage", route => route.fulfill({ json: { since: 0, requests: [1, 2].map(day => ({
     time: Date.now() - day * 1000, feature: "resume", provider: "codex", model: "gpt-6.2-sol",

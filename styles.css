@@ -107,7 +107,7 @@ main {
   padding: 28px max(var(--gutter), 100% - 960px - var(--gutter)) 40px var(--gutter);
   container: content / inline-size;
 }
-main:has(.full-width) { padding-right: var(--gutter); }
+main:has(.full-width):not(:has([hidden] .full-width)) { padding-right: var(--gutter); }
 main:focus { outline: none; }
 .bar,
 nav,
