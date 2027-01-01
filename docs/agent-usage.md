@@ -113,6 +113,9 @@ and metering write-failure reporting are follow-up scope.
 - Totals depend on what each agent reports. Offerbound cannot check them
   against provider records.
 - A canceled request may still have used tokens that no agent reported.
+- Settings reads usage when opened and when the page becomes visible.
+  If a Floating Bot request finishes while Settings stays open and visible,
+  reload Settings to see its usage.
 - Someone must add a row when OpenAI changes its prices. Until then, estimates
   use the last checked price.
 - Receipts restored from another device appear only if they are dated before
