@@ -56,8 +56,9 @@ rules are in `resume/chinese.ts` and apply only to lines with Chinese text.
 
 Name, contact and identity labels in Chinese follow the same privacy rule as
 English. A line with a recognized label is not sent to an agent. If it sits
-inside a role, a scan leaves out that whole role and it stays in the local draft. An
-evaluation leaves out only the story, summary or skill that holds the label.
+inside a role, a scan leaves out that whole role and it stays in the local
+draft. An evaluation leaves out only the story, summary or skill that holds
+the label.
 
 Two rules decide what counts as a Chinese label:
 
