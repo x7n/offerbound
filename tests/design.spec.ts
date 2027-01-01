@@ -1,4 +1,3 @@
-import { savedPlan } from "./workspace";
 import { restorePractice } from "./practiceBackup";
 import { readFile } from "node:fs/promises";
 import { test, expect, type Locator, type Page } from "@playwright/test";
@@ -88,7 +87,11 @@ async function seed(page: Page, withSignal = false) {
   await page.goto(url + "&view=Questions");
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
-  const state = async () => (await savedPlan(page)).companies[0];
+  const state = () =>
+    page.evaluate(
+      (k) => JSON.parse(localStorage.getItem(k)!).companies[0],
+      key,
+    );
   return { click, state, url, round, role };
 }
 const preferences = "offerbound.preferences.v1";

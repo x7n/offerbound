@@ -1,3 +1,7 @@
+import {
+  commitTargetGeneration, fenceWorkspaceEdit, finishTargetGeneration,
+  releaseFailedEdit, reserveTargetGeneration, targetGeneration,
+} from "./migration/fence";
 import { targetFields } from "./targetList";
 import { documents } from "./resume/documents";
 import { defaults } from "./preferences";
@@ -230,8 +234,8 @@ export function defaultModel(plan: Pick<Plan, "connections" | "tests" | "profile
 export type Workspace = {
   plan: Plan;
   isCurrent: () => boolean;
-  save: (next: Plan, onCommit?: (isCurrent: () => boolean) => void) => Promise<boolean>;
-  publish: (next: Plan, check: () => void) => Promise<boolean>;
+  save: (next: Plan, onCommit?: (isCurrent: () => boolean) => void) => boolean | Promise<boolean>;
+  publish: (next: Plan, check: () => void, targetMigration?: boolean) => Promise<boolean>;
 };
 
 const tenantKey = "offerbound.watch.tenant";
@@ -256,7 +260,7 @@ export function watchConfirmed(body: string, received = false) {
   return confirmedBody === body || localStorage.getItem(acknowledgedWatch) === body;
 }
 
-export function startWatch(start: () => Promise<boolean>) {
+export function startWatch(start: () => boolean | Promise<boolean>) {
   return navigator.locks.request("offerbound.first-watch", start);
 }
 
@@ -288,12 +292,58 @@ export function restorePending() {
   return localStorage.getItem(pendingKey) !== null;
 }
 
-export async function writeWorkspace(write: () => boolean) {
+const migrationTest = process.env.NEXT_PUBLIC_OFFERBOUND_MIGRATION_TEST === "1";
+
+export function writeWorkspace(write: () => boolean): boolean | Promise<boolean> {
+  if (!migrationTest) {
+    try {
+      // Keep the existing synchronous website save path.
+      void navigator.locks.request(writerLock, { mode: "shared" }, () => undefined);
+      return !restorePending() && write();
+    } catch {
+      return false;
+    }
+  }
+  return writeGatedWorkspace(write);
+}
+
+async function writeGatedWorkspace(write: () => boolean) {
   try {
-    return await navigator.locks.request(writerLock, () => !restorePending() && write());
+    return await navigator.locks.request(writerLock, async () => {
+      if (restorePending()) return false;
+      const edit = await fenceWorkspaceEdit(activeGeneration());
+      if (edit === "blocked") return false;
+      let saved = false;
+      try {
+        saved = write();
+        return saved;
+      } finally {
+        if (!saved && edit === "added") await releaseFailedEdit();
+      }
+    });
   } catch {
     return false;
   }
+}
+
+export function settleTargetPlan(id: string, previous?: string | null) {
+  return navigator.locks.request(writerLock, async () => {
+    const target = await targetGeneration(id);
+    if (target?.kind === "committed") {
+      if (activeGeneration() !== id) {
+        localStorage.setItem(generationPlan(id), target.plan);
+        localStorage.setItem(generationKey, id);
+        notifyPlanChange();
+      }
+      settlePlan(id, previous);
+      await finishTargetGeneration(id, true);
+      return true;
+    }
+    if (target?.kind === "published") return true;
+    const committed = settlePlan(id, previous);
+    if (target) await finishTargetGeneration(id, committed);
+    return committed;
+  });
 }
 
 export function settlePlan(id: string, previous?: string | null) {
@@ -353,35 +403,39 @@ export function readWorkspace(
     if (tenant && !plan.monitor)
       plan.monitor = identity.parse({ token: tenant, revision: 1, dismissed: [] });
     const isCurrent = () => readPlanStorage() === raw;
+    function serialize(next: Plan) {
+      const parsed = schema.safeParse(next);
+      if (!parsed.success || !isCurrent()) return;
+      parsed.data.destinationRevision =
+        evaluationKey(defaultModel(plan)) === evaluationKey(defaultModel(parsed.data))
+          ? plan.destinationRevision
+          : crypto.randomUUID();
+      const watches = projection(parsed.data);
+      if (JSON.stringify(watches) !== JSON.stringify(projection(plan))) {
+        const acknowledged = watchConfirmed(syncBody(plan).body);
+        let token = plan.monitor?.token ?? localStorage.getItem(tenantKey);
+        if (token === null) {
+          token = crypto.randomUUID();
+          localStorage.setItem(tenantKey, token);
+        }
+        parsed.data.monitor = {
+          token: identity.shape.token.parse(token),
+          previous: acknowledged && plan.monitor
+            ? plan.monitor.revision
+            : plan.monitor?.previous ?? 0,
+          revision: (plan.monitor?.revision ?? 0) + 1,
+          dismissed: parsed.data.monitor?.dismissed ?? [],
+          withdrawalsOnly: plan.monitor?.withdrawalsOnly,
+        };
+      }
+      return JSON.stringify(parsed.data);
+    }
     function commit(next: Plan, onCommit?: (isCurrent: () => boolean) => void) {
       try {
-        const parsed = schema.safeParse(next);
-        if (!parsed.success || !isCurrent()) return false;
-        parsed.data.destinationRevision =
-          evaluationKey(defaultModel(plan)) === evaluationKey(defaultModel(parsed.data))
-            ? plan.destinationRevision
-            : crypto.randomUUID();
-        const watches = projection(parsed.data);
-        if (JSON.stringify(watches) !== JSON.stringify(projection(plan))) {
-          const acknowledged = watchConfirmed(syncBody(plan).body);
-          let token = plan.monitor?.token ?? localStorage.getItem(tenantKey);
-          if (token === null) {
-            token = crypto.randomUUID();
-            localStorage.setItem(tenantKey, token);
-          }
-          parsed.data.monitor = {
-            token: identity.shape.token.parse(token),
-            previous: acknowledged && plan.monitor
-              ? plan.monitor.revision
-              : plan.monitor?.previous ?? 0,
-            revision: (plan.monitor?.revision ?? 0) + 1,
-            dismissed: parsed.data.monitor?.dismissed ?? [],
-            withdrawalsOnly: plan.monitor?.withdrawalsOnly,
-          };
-        }
-        const serialized = JSON.stringify(parsed.data);
+        const serialized = serialize(next);
+        if (serialized === undefined || !isCurrent()) return false;
         const previous = activeGeneration();
-        const id = parsed.data.restoreId;
+        const id = next.restoreId;
         if (id !== plan.restoreId) {
           if (!id || localStorage.getItem(pendingKey) !== id || !isCurrent()) return false;
           localStorage.setItem(generationPlan(id), serialized);
@@ -401,13 +455,37 @@ export function readWorkspace(
       save(next, onCommit) {
         return writeWorkspace(() => next.restoreId === plan.restoreId && commit(next, onCommit));
       },
-      publish(next, check) {
+      async publish(next, check, targetMigration = false) {
         const id = next.restoreId;
-        if (!id || id === plan.restoreId) return Promise.resolve(false);
-        return navigator.locks.request(writerLock, () => {
-          check();
+        if (!id || id === plan.restoreId) return false;
+        if (!migrationTest) {
+          if (targetMigration) return false;
           localStorage.setItem(pendingKey, id);
-          return commit(next);
+          return navigator.locks.request(writerLock, () => {
+            check();
+            return commit(next);
+          });
+        }
+        return navigator.locks.request(writerLock, async () => {
+          check();
+          if (!targetMigration) {
+            const edit = await fenceWorkspaceEdit(activeGeneration());
+            if (edit === "blocked") return false;
+            localStorage.setItem(pendingKey, id);
+            const saved = commit(next);
+            if (!saved && edit === "added") await releaseFailedEdit();
+            return saved;
+          }
+          if (!await reserveTargetGeneration(id)) return false;
+          const serialized = serialize(next);
+          if (serialized === undefined) throw Error("Workspace changed");
+          localStorage.setItem(pendingKey, id);
+          localStorage.setItem(generationPlan(id), serialized);
+          // The generation is recoverable after this durable decision.
+          await commitTargetGeneration(id, serialized);
+          localStorage.setItem(generationKey, id);
+          notifyPlanChange();
+          return true;
         });
       },
     };

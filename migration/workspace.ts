@@ -2,6 +2,7 @@ import { openDB } from "idb";
 import { preferencesKey } from "../LocalDate";
 import { activeGeneration, readPlanStorage, readWorkspace, restorePending } from "../plan";
 import { hasPendingRestore, libraryLock, settleRestore, withLibrary } from "../resume/store";
+import { hasWorkspaceFence } from "./fence";
 import { inspectArchive, makeArchive, restoreTargets, targetRecords } from "./archive";
 
 export class MigrationError extends Error {}
@@ -61,7 +62,7 @@ export async function previewTargets(file: Blob) {
   return navigator.locks.request(libraryLock, { mode: "exclusive" }, async () => {
     const workspace = emptyPlan();
     await emptyDatabases();
-    if (!workspace.isCurrent()) throw new MigrationError(emptyRequired);
+    if (!workspace.isCurrent() || await hasWorkspaceFence()) throw new MigrationError(emptyRequired);
     emptyPlan();
     return { data, isCurrent: workspace.isCurrent };
   });
@@ -84,8 +85,8 @@ export async function importTargets({ data, isCurrent }: Awaited<ReturnType<type
       committed = await workspace.publish({ ...workspace.plan, companies, restoreId: id }, () => {
         emptyPlan();
         if (!isCurrent()) throw new MigrationError(emptyRequired);
-      });
-      if (!committed) throw new MigrationError("Could not publish the target archive. Preview it again.");
+      }, true);
+      if (!committed) throw new MigrationError(emptyRequired);
     } finally {
       // If the tab closes before cleanup, the next library opener recovers.
       await settleRestore(db).catch(error => {

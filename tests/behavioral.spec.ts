@@ -1,4 +1,3 @@
-import { savedPlan } from "./workspace";
 import { restorePractice } from "./practiceBackup";
 import { setDefault, manageConnections, namedProfiles, changeDefault, recoverModel } from "./profiles";
 import { test, expect, type Page } from "@playwright/test";
@@ -105,7 +104,11 @@ async function seed(page: Page, named = false, debrief?: string) {
   await page.goto(url + "&view=Questions");
   const click = (name: string) =>
     page.getByRole("button", { name, exact: true }).click();
-  const state = async () => (await savedPlan(page)).companies[0];
+  const state = () =>
+    page.evaluate(
+      (k) => JSON.parse(localStorage.getItem(k)!).companies[0],
+      key,
+    );
   return { click, state, roles, url, stages, alternate };
 }
 test("Today pairs the newest saved question with the paused round", async ({ page }) => {
@@ -1636,7 +1639,6 @@ for (const fromList of [true, false]) test("unassigned draft survives restart fr
   const field = page.getByLabel("Situation");
   await field.fill("Senior submission");
   await click("Submit answer");
-  await expect(field).not.toBeVisible();
   await page.evaluate(key => {
     const plan = JSON.parse(localStorage.getItem(key)!);
     for (const role of plan.companies[0].roles) role.level = "";

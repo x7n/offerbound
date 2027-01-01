@@ -38,14 +38,24 @@ value. It rechecks that value before releasing the lock. Export never
 creates or upgrades a library.
 
 Preview validates the archive and checks Plan, General preferences,
-Resume and Experience for an empty destination. Import rechecks
-emptiness and the preview's Plan under the exclusive library lock.
-It records a restore journal, stages the new Plan generation, and flips
-the existing generation pointer once. Plan readers see the old empty
-workspace until publication. Recovery discards an unpublished generation
-or preserves the committed generation. The test Settings entry point
-recovers target migration journals on reopen. Resume and Experience also
-retain their common restore recovery path.
+Resume and Experience for an empty destination. Import checks again
+under the exclusive library lock and the workspace writer lock.
+
+In the gated build, Plan and General writes record an edit in IndexedDB
+before saving. WebKit can grant a writer lock before the previous
+renderer’s Web Storage changes arrive. The durable edit record blocks
+import even when the destination renderer has an older view.
+A target generation reservation similarly blocks writes from a renderer
+that still sees the pre-import workspace. Regular website saves retain
+their synchronous behavior.
+
+Import records a restore journal, stages the new Plan and commits the
+serialized generation to IndexedDB before flipping the existing Plan
+pointer. Readers see the empty workspace until the pointer changes.
+Recovery discards a staged generation before the durable decision or
+replays the committed generation if the pointer write was interrupted.
+Settings recovers target migration journals on reopen. Resume and
+Experience retain their common restore recovery path.
 
 Standalone roles, logos, applications, practice records, resume content,
 attachments, saved setup, and companion history are outside this test
@@ -94,19 +104,17 @@ empty, including General preferences.
 
 ## Issue #135 verification
 
-- The regular build passed 204 desktop and mobile checks, including the
-  gate-off assertion and the relevant legacy backup and Targets suites.
-  The same backup and Targets suites passed 202 checks on the base.
-- The gated build passed 12 desktop and mobile migration checks. The
-  suite asserted unchanged source storage, stable IDs, fields and order,
-  a role-owned goal, rejection before publication, and empty or complete
-  recovery for injected failures around the generation write.
-- The packaged sidecar served the gated static build to Playwright
-  WebKit on Apple Silicon. All six migration checks passed in that browser
-  profile.
-- The packaged native WKWebView imported a synthetic archive with
-  programmatic file selection. A scratch-only probe used the Settings
-  preview and confirmation, reopened the saved role in Targets, and
-  verified record parity and the goal again after a clean app relaunch.
-  The harness used a distinct bundle identifier and fixed loopback port.
-  The system file picker and real-data transfer remain in #139.
+- The gated build passed 22 Chromium and 11 WebKit checks covering
+  unchanged source storage, stable IDs, fields and order, a role-owned
+  goal, and malformed archives.
+  Deterministic overlap checks put each writer first for both Plan and
+  General. Recovery checks interrupt staging, the committed generation
+  before the pointer write, and cleanup after publication.
+- The regular build passed 588 desktop and mobile checks covering gate-off
+  Settings, legacy backup, Targets, and workflows that share the Plan writer.
+  A gated legacy backup run passed 32 checks.
+- A packaged native WKWebView probe used programmatic file selection in
+  isolated scratch storage. It exercised Settings preview and confirmation,
+  then reopened the role and compared target fields, IDs, order, and goal
+  details after clean app relaunch. The system file picker and real-data
+  transfer remain in #139.

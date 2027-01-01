@@ -1,7 +1,7 @@
 import { savedCheck } from "./checks";
 import { revisions, sameRunbook } from "./rubric";
 import { isImportedStory, requiresCitation, reviewLink } from "./evaluation";
-import { settlePlan, readWorkspace, type Plan } from "../plan";
+import { settlePlan, settleTargetPlan, readWorkspace, type Plan } from "../plan";
 import { openDB, type DBSchema, type IDBPDatabase } from "idb";
 import { z } from "zod";
 
@@ -456,7 +456,9 @@ type Database = IDBPDatabase<Library>;
 export async function settleRestore(db: Database) {
   const pending = await db.get("restore", "pending");
   if (!pending) return;
-  const committed = settlePlan(pending.id, pending.previous);
+  const committed = pending.kind === "target-migration"
+    ? await settleTargetPlan(pending.id, pending.previous)
+    : settlePlan(pending.id, pending.previous);
   if (pending.shared) {
     const experience = await openExperience();
     try {
@@ -900,7 +902,7 @@ export type Change = (edit: (draft: Draft) => void) => void;
 export async function recordSubmission(
   { resumeId, versionId }: { resumeId: string; versionId: string },
   lifetime: Draft["lifetime"],
-  persist: () => Promise<boolean>,
+  persist: () => boolean | Promise<boolean>,
 ) {
   return withLibrary(async db => {
     const tx = db.transaction(["drafts", "versions"], "readwrite");

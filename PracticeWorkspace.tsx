@@ -48,7 +48,7 @@ type Check = Pick<Card, "name" | "expectation" | "signal">;
 type Props = {
   plan: PracticeProps["plan"];
   company?: Company;
-  persist: (sessions: Session[], practice?: Company["practice"]) => Promise<boolean>;
+  persist: (sessions: Session[], practice?: Company["practice"]) => boolean | Promise<boolean>;
   initial: Session;
   onDraftChange?: (id: string) => void;
   label: string;
@@ -155,7 +155,7 @@ export function SessionHistory({
   company?: Company;
   session: Session;
   view?: (s: Session) => void;
-  restart?: (s: Session) => Promise<boolean>;
+  restart?: (s: Session) => boolean | Promise<boolean>;
 }) {
   const [copied, setCopied] = useState(false);
   const s = behaviorSnapshot(saved, company);
@@ -185,7 +185,11 @@ export function SessionHistory({
       <Reports session={s} />
       {view && !s.evaluated && s.question.type !== "Coding" &&
         <button onClick={() => view(saved)}>View submission</button>}
-      {restart && <button onClick={async () => setCopied(await restart(s))}>Restart from this version</button>}
+      {restart && <button onClick={() => {
+        const result = restart(s);
+        if (typeof result === "boolean") setCopied(result);
+        else void result.then(setCopied);
+      }}>Restart from this version</button>}
       {copied && <p role="status">Draft saved. Resume it from {s.round ? s.label : "the question list"}.</p>}
       {!!s.receipts?.length && <details>
         <summary>Earlier request receipts</summary>
@@ -248,7 +252,6 @@ export function PracticeWorkspace({
     next = { ...next, practiceRole };
     const pending = next;
     const sequence = ++saveSequence.current;
-    if (!next.finished) setSession(next);
     if (next.finished) next = submitted({
       ...next,
       submittedTarget: { company: company?.name, role: role?.title, label: target(company, next) },
@@ -284,7 +287,9 @@ export function PracticeWorkspace({
         ...(company.practice ?? []),
       ];
     }
-    const ok = await persist(updated, practice);
+    const saved = persist(updated, practice);
+    if (typeof saved !== "boolean" && !next.finished) setSession(next);
+    const ok = typeof saved === "boolean" ? saved : await saved;
     if (ok) {
       if (!stored && !discard && !next.finished) onDraftChange?.(next.id);
       setStored(discard ? undefined : session.parse(next));
@@ -314,7 +319,8 @@ export function PracticeWorkspace({
   async function openDraft(next: Session) {
     // An explicit target selection is itself resumable, even if the
     // previous level only retains request history after the text was cleared.
-    if (!await persist(put(drafts, next), company?.practice)) {
+    const saved = persist(put(drafts, next), company?.practice);
+    if (!(typeof saved === "boolean" ? saved : await saved)) {
       window.alert("Could not save this draft. Your previous draft is unchanged.");
       return;
     }
@@ -329,7 +335,8 @@ export function PracticeWorkspace({
     if (!selected || selected.evaluated || !selected.finished || submissionChanged) return false;
     const next = attached(selected, result);
     const practice = company?.practice?.map(p => p.id === next.id ? { ...p, assistance: practiceAssistance(next) } : p);
-    if (!await persist(put(sessions, next), practice)) {
+    const saved = persist(put(sessions, next), practice);
+    if (!(typeof saved === "boolean" ? saved : await saved)) {
       setPendingResult(next);
       return false;
     }

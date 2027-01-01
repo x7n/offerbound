@@ -1,9 +1,10 @@
-import { savedPlan } from "./workspace";
 import { test, expect, type Page } from "@playwright/test";
+import type { Plan } from "../plan";
 
 const key = "offerbound.plan.v2";
 const id = () => crypto.randomUUID();
-const state = (page: Page) => savedPlan<import("../plan").Plan>(page);
+const state = (page: Page): Promise<Plan> =>
+  page.evaluate((key) => JSON.parse(localStorage.getItem(key)!), key);
 const button = (page: Page, name: string) =>
   page.getByRole("button", { name, exact: true });
 const tab = (page: Page, name: string) =>

@@ -82,9 +82,11 @@ export function General() {
         if (!workspace.isCurrent()) return false;
         const defaults = { ...currentDefaults(), ...change };
         const existing = storedPreferences(localStorage.getItem(preferencesKey));
-        localStorage.setItem(preferencesKey, JSON.stringify({
+        const next = JSON.stringify({
           ...existing, ...defaults, generation: workspace.plan.defaults?.generation,
-        }));
+        });
+        if (!workspace.isCurrent()) return false;
+        localStorage.setItem(preferencesKey, next);
         return true;
       })) throw Error();
       window.dispatchEvent(new Event("preferenceschange"));

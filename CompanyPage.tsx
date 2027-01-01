@@ -89,19 +89,19 @@ export default function CompanyPage({
     bankView,
     entry,
     company,
-    update: async (updated: Company, resolvedPosting?: string) => {
+    update: (updated: Company, resolvedPosting?: string) => {
       clearStatus();
-      const ok = await save({
+      const saved = save({
         ...plan,
         companies: put(plan.companies, updated),
         pendingLinks: plan.pendingLinks?.filter((url) => url !== resolvedPosting),
       });
-      if (ok) onSaved("Saved in this browser.", false);
-      else
-        onSaveError(
-          "Could not save. Check storage and reopen after changes in another tab.",
-        );
-      return ok;
+      function report(ok: boolean) {
+        if (ok) onSaved("Saved in this browser.", false);
+        else onSaveError("Could not save. Check storage and reopen after changes in another tab.");
+        return ok;
+      }
+      return typeof saved === "boolean" ? report(saved) : saved.then(report);
     },
   };
   const hasProcess =

@@ -1,4 +1,3 @@
-import { workspaceWriterLock } from "./workspace";
 import { createHash } from "node:crypto";
 import { readFile, writeFile } from "node:fs/promises";
 import { test, expect, type Page } from "@playwright/test";
@@ -6,6 +5,7 @@ import JSZip from "jszip";
 
 const key = "offerbound.plan.v2";
 const generation = key + ".generation";
+const workspaceWriterLock = "offerbound-plan-writers";
 const name = "Juniper Migration Labs";
 
 function inventory(page: Page) {
@@ -292,8 +292,8 @@ test.describe("test-gated target migration", () => {
     }
   });
 
-  for (const published of [false, true]) {
-    test(`relaunch recovers the ${published ? "published" : "unpublished"} generation`, async ({ page, browser }) => {
+  for (const boundary of ["staged", "committed", "published"] as const) {
+    test(`relaunch recovers the ${boundary} generation`, async ({ page, browser }) => {
       const archive = await source(page);
       const destination = await browser.newContext();
       try {
@@ -301,26 +301,33 @@ test.describe("test-gated target migration", () => {
         const settings = new URL("/agents", page.url()).href;
         await restorePage.goto(settings);
         await preview(restorePage, archive);
-        await restorePage.evaluate(({ generation, published }) => {
+        await restorePage.evaluate(({ generation, boundary }) => {
           const write = Storage.prototype.setItem;
           Storage.prototype.setItem = function(key, value) {
-            if (key === generation) {
+            if (boundary === "committed" && key === generation) {
               IDBDatabase.prototype.transaction = () => { throw Error("Cleanup interrupted"); };
-              if (!published) throw Error("Publication interrupted");
+              throw Error("Projection interrupted");
             }
             write.call(this, key, value);
+            const beforeCommit = boundary === "staged" && key.startsWith(generation.replace(/generation$/, "")) &&
+              key !== generation && key !== generation.replace(/generation$/, "pending");
+            if (beforeCommit || (boundary === "published" && key === generation)) {
+              IDBDatabase.prototype.transaction = () => { throw Error("Cleanup interrupted"); };
+              if (beforeCommit) throw Error("Publication interrupted");
+            }
           };
-        }, { generation, published });
+        }, { generation, boundary });
         await restorePage.getByRole("button", { name: "Import targets" }).click();
-        await expect(restorePage.getByText(published ? "Target import complete." : /Could not finish importing/)).toBeVisible();
-        expect(await inventory(restorePage)).toEqual(published ? await inventory(page) : []);
+        const expected = await inventory(page);
+        await expect(restorePage.getByText(boundary === "published" ? "Target import complete." : /Could not finish importing/)).toBeVisible();
+        expect(await inventory(restorePage)).toEqual(boundary === "published" ? expected : []);
         expect(await restorePage.evaluate(key => localStorage.getItem(key + ".pending"), key)).toBeTruthy();
         await restorePage.close();
         restorePage = await destination.newPage();
         await restorePage.goto(settings);
         await expect.poll(() => restorePage.evaluate(key => localStorage.getItem(key + ".pending"), key)).toBeNull();
-        expect(await inventory(restorePage)).toEqual(published ? await inventory(page) : []);
-        if (!published) {
+        expect(await inventory(restorePage)).toEqual(boundary === "staged" ? [] : expected);
+        if (boundary === "staged") {
           await preview(restorePage, archive);
           await restorePage.getByRole("button", { name: "Import targets" }).click();
           await expect(restorePage.getByText("Target import complete.")).toBeVisible();

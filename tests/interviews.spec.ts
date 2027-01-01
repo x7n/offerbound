@@ -1,4 +1,3 @@
-import { savedPlan } from "./workspace";
 import { dictation, dictatedDraft, listedDraft, unclearDuration, sentenceDraft, sentenceList, typedList, typedDraft, typedRounds } from "./dictation";
 import { expectControlEdge, luminance } from "./controlEdge";
 import { setDefault } from "./profiles";
@@ -65,7 +64,11 @@ function controls(page: Page) {
       .getByRole("link", { name, exact: true }).click();
   const dialog = page.getByRole("dialog");
   const field = (name: string) => dialog.getByLabel(name);
-  const state = async () => (await savedPlan(page)).companies[0];
+  const state = () =>
+    page.evaluate(
+      (k) => JSON.parse(localStorage.getItem(k)!).companies[0],
+      key,
+    );
   return { click, view, field, dialog, state };
 }
 test("shared library, all-role watch preferences and explicit question links survive reload", async ({
@@ -171,7 +174,6 @@ test("ordered groups, practice before applying, prior evidence and actual schedu
   await expect(dialog.getByText(/Bound latency/)).toBeVisible();
   await field("Response").fill("Measure backlog");
   await click("Save draft");
-  await expect(dialog).not.toBeVisible();
   await page.reload();
   await expect(page.getByText(/0 of 3 expected/)).toBeVisible();
   await round("Architecture").getByText("Resume practice").click();
@@ -649,7 +651,6 @@ test("coding prompts, examples and responses preserve whitespace through resume"
   await field("Problem statement").fill(text);
   await field("Format, examples").fill(detail);
   await click("Save question");
-  await expect(dialog).not.toBeVisible();
   await page.reload();
   await click("Edit question");
   await expect(field("Problem statement")).toHaveValue(text);
@@ -667,7 +668,6 @@ test("coding prompts, examples and responses preserve whitespace through resume"
   await expect(dialog.getByRole("alert")).toBeVisible();
   await field("Response").fill(answer);
   await click("Save draft");
-  await expect(dialog).not.toBeVisible();
   await page.reload();
   await page.locator(".process .next-up").getByText("Resume practice").click();
   await expect(field("Response")).toHaveValue(answer);

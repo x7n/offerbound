@@ -451,14 +451,17 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
     persist={(sessions, practice) => company
       ? updateCompany({ ...company, sessions, practice })
       : save({ ...plan, sessions })} />);
-  async function restart(source: Session) {
+  function restart(source: Session) {
     const pinned = pinDrafts(plan, company, source);
     const draft = restartDraft(plan, company, source, pinned);
     if (!draft) return false;
     const updated = put(pinned, draft);
-    const saved = await (company ? updateCompany({ ...company, sessions: updated }) : save({ ...plan, sessions: updated }));
-    if (saved) rememberDraft(restartKey(company, draft), draft.id);
-    return saved;
+    const saved = company ? updateCompany({ ...company, sessions: updated }) : save({ ...plan, sessions: updated });
+    const remember = (ok: boolean) => {
+      if (ok) rememberDraft(restartKey(company, draft), draft.id);
+      return ok;
+    };
+    return typeof saved === "boolean" ? remember(saved) : saved.then(remember);
   }
   function historyEntry(s: Session) {
     return <SessionHistory key={s.id} session={s} company={company} restart={restart}
