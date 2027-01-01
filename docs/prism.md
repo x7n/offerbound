@@ -30,7 +30,9 @@ resolves to one of the same two palettes.
   for field and button outlines.
 - Use `--accent` with `--on-accent` for links and the main action. Use
   `--selected` with `--on-selected` for the current item and `--hover` for a
-  pointer. Hover never looks like selection. Use `--focus` for keyboard focus.
+  pointer. Hover never looks like selection, except on action buttons inside a
+  hovered Targets row, which use `--selected` to stand out from the row. Use
+  `--focus` for keyboard focus.
 - Use `--accent-bg` and `--accent-edge` for the featured row.
 - Status colors stay independent of the accent. Use `--progress` for
   Interviewing, Scheduled, Rescheduled and Attempted, `--caution` for Applied

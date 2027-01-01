@@ -499,8 +499,8 @@ port's watch database. Existing browser preferences can sync again on return.
 
 Open **Settings** at `/agents`. Preferences are saved in this browser
 at this origin. Appearance starts in Light. Choose Dark for a dark theme
-or System to follow your device. Resume Studio, the Today
-hero and the architecture diagram editor follow this choice. Light uses
+or System to follow your device. Resume Studio, the featured row on Today
+and the architecture diagram editor follow this choice. Light uses
 the Classic Light palette on every page. See the [Classic theme contract](docs/prism.md).
 The device clock sets today for goal dates, new round practice entries
 and manual openings. For interview timing and priority, see
