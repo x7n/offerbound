@@ -314,6 +314,87 @@ test.describe("test-gated target migration", () => {
     });
   }
 
+  test("a projection error after writing the watch tenant retains the committed Plan", async ({ page }) => {
+    await addTarget(page, "Projection Failure Labs");
+    await page.getByRole("button", { name: "Add role" }).click();
+    await page.getByLabel("Role title").fill("Platform engineer");
+    await page.getByRole("button", { name: "Save role" }).click();
+    await expect(page.locator(".scopes [aria-current]")).toContainText("Platform engineer");
+    const [company] = await inventory(page);
+    await page.route("**/local-watches", route => route.fulfill({ status: 204 }));
+    await page.goto("/targets?company=" + company.id + "&view=Openings");
+    await page.getByRole("checkbox", { name: "Role: Platform engineer" }).click();
+    await expect(page.getByRole("checkbox", { name: "Role: Platform engineer" })).toBeChecked();
+    await page.getByLabel("Official Greenhouse board URL").fill("https://job-boards.greenhouse.io/projection-fixture");
+    await page.evaluate(planKey => {
+      const write = Storage.prototype.setItem;
+      Storage.prototype.setItem = function(key, value) {
+        if (key === planKey) throw Error("Plan projection failed");
+        write.call(this, key, value);
+      };
+    }, key);
+    await page.getByRole("button", { name: "Start watch" }).click();
+    await expect(page.getByText(/Could not save/)).toBeVisible();
+    const before = await page.evaluate(key => ({
+      tenant: localStorage.getItem("offerbound.watch.tenant"),
+      monitor: JSON.parse(localStorage.getItem(key)!).companies[0].monitor,
+    }), key);
+    expect(before.tenant).toBeTruthy();
+    expect(before.monitor).toBeUndefined();
+
+    // IndexedDB remained available to the failed writer and to recovery.
+    const relaunched = await page.context().newPage();
+    await relaunched.goto(new URL("/agents", page.url()).href);
+    await expect.poll(() => inventory(relaunched)).toMatchObject([{
+      id: company.id, monitor: { board: "projection-fixture" },
+    }]);
+    const recovered = await relaunched.evaluate(key => JSON.parse(localStorage.getItem(key)!).monitor.token, key);
+    expect(recovered).toBe(before.tenant);
+  });
+
+  for (const edit of ["target", "preferences"]) {
+    test(`a stale same-generation ${edit} writer cannot overwrite an accepted edit`, async ({ page, browser }) => {
+      const archive = await source(page);
+      const destination = await browser.newContext({ baseURL: new URL(page.url()).origin });
+      try {
+        const accepted = await destination.newPage();
+        await accepted.goto("/agents");
+        await preview(accepted, archive);
+        await accepted.getByRole("button", { name: "Import targets" }).click();
+        await expect(accepted.getByText("Target import complete.")).toBeVisible();
+        const stale = await destination.newPage();
+        await stale.goto(edit === "target" ? "/targets" : "/agents");
+        const generationId = await accepted.evaluate(key => localStorage.getItem(key), generation);
+        await stale.evaluate(storageKey => {
+          const get = Storage.prototype.getItem;
+          const snapshot = localStorage.getItem(storageKey);
+          Storage.prototype.getItem = function(key) {
+            return this === localStorage && key === storageKey ? snapshot : get.call(this, key);
+          };
+        }, edit === "target" ? key + "." + generationId : "offerbound.preferences.v1");
+
+        if (edit === "target") {
+          await addTarget(accepted, "Accepted Target Edit");
+          await stale.getByRole("button", { name: "Add target" }).click();
+          await stale.getByLabel("Company name").fill("Stale Target Edit");
+          await stale.getByRole("button", { name: "Save target" }).click();
+          await expect(stale.getByText(/Could not save/)).toBeVisible();
+          expect(await inventory(accepted)).toMatchObject([{ name }, { name: "Accepted Target Edit" }]);
+        } else {
+          await accepted.getByLabel("Appearance").selectOption("dark");
+          await expect(accepted.getByLabel("Appearance")).toHaveValue("dark");
+          await stale.getByLabel("Default frequency for new watches").selectOption("Weekly");
+          await expect(stale.getByText(/Could not save/)).toBeVisible();
+          await expect(accepted.getByLabel("Appearance")).toHaveValue("dark");
+          await expect(accepted.getByLabel("Default frequency for new watches")).toHaveValue("Daily");
+        }
+        expect(await accepted.evaluate(key => localStorage.getItem(key), generation)).toBe(generationId);
+      } finally {
+        await destination.close();
+      }
+    });
+  }
+
   test("malformed ZIPs and records are rejected before preview", async ({ page, browser }) => {
     const archive = await source(page);
     const destination = await browser.newContext();

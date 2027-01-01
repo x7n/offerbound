@@ -43,10 +43,13 @@ under the exclusive library lock and the workspace writer lock.
 
 In the gated build, Plan and General writes journal their new value in
 IndexedDB before writing to Web Storage. Recovery replays an edit whose
-renderer stopped before applying the durable journal. WebKit can grant
-a writer lock before the previous
-renderer’s Web Storage changes arrive. The durable edit record blocks
-import even when the destination renderer has an older view.
+renderer stopped before applying the durable journal. A projection error
+retains the entire journal, even after one key was written. WebKit can
+grant a writer lock before the previous renderer’s Web Storage changes
+arrive. The latest committed values remain in IndexedDB after projection.
+A later writer compares the generation and the values it read against
+that record. A stale writer receives a save error. The record also
+blocks import even when the destination renderer has an older view.
 A target generation reservation similarly blocks writes from a renderer
 that still sees the pre-import workspace. Regular website saves retain
 their synchronous behavior.
@@ -106,17 +109,20 @@ empty, including General preferences.
 
 ## Issue #135 verification
 
-- The gated build passed 28 Chromium and 14 WebKit checks covering
+- The gated build passed 34 Chromium and 17 WebKit checks covering
   unchanged source storage, stable IDs, fields and order, a role-owned
   goal, and malformed archives.
   Deterministic overlap checks put each writer first for both Plan and
-  General. Recovery checks interrupt ordinary edits before and after
-  their durable decision, then interrupt import at staging, before
-  projection of a committed generation, and after publication.
+  General. The writer-versus-writer checks hold stale Plan and General
+  values after another renderer saves in the same generation. Recovery
+  checks interrupt ordinary edits, fail projection after the watch tenant
+  write, and interrupt import at staging, before projection, and after
+  publication.
 - The broader regular-build run passed 588 desktop and mobile checks. The
-  final run passed 263 checks covering gate-off Settings, Usage, legacy
-  backup, Targets, and synchronous General notification during the change
-  event. A gated legacy backup run passed 32 checks.
+  Usage integration run passed 263. The final regular build passed 204
+  Settings, legacy backup, and gate-off checks, including synchronous
+  General notification during the change event. A gated legacy backup run
+  passed 32 checks.
 - A packaged native WKWebView probe used programmatic file selection in
   isolated scratch storage. It exercised Settings preview and confirmation,
   then reopened the role and compared target fields, IDs, order, and goal

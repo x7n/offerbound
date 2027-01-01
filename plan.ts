@@ -1,7 +1,7 @@
 import {
   beginLegacyPublication, beginWorkspaceEdit, commitTargetGeneration,
   finishLegacyPublication, finishTargetGeneration, finishWorkspaceEdit,
-  pendingWorkspaceEdit, reserveTargetGeneration, targetGeneration, type StorageWrite,
+  pendingWorkspaceEdit, reserveTargetGeneration, settledWorkspaceWrites, targetGeneration, type StorageWrite,
 } from "./migration/fence";
 import { targetFields } from "./targetList";
 import { documents } from "./resume/documents";
@@ -307,13 +307,22 @@ async function replayWorkspaceEdit() {
   const pending = await pendingWorkspaceEdit();
   if (!pending) return;
   applyWorkspaceWrites(pending);
-  await finishWorkspaceEdit(true);
+  await finishWorkspaceEdit();
   window.dispatchEvent(new Event("preferenceschange"));
   notifyPlanChange();
 }
 
 export function recoverWorkspaceEdit() {
-  return navigator.locks.request(writerLock, replayWorkspaceEdit);
+  return navigator.locks.request(writerLock, async () => {
+    await replayWorkspaceEdit();
+    if (restorePending()) return;
+    const projection = await settledWorkspaceWrites(activeGeneration());
+    const missing = projection.filter(({ key, value }) => localStorage.getItem(key) !== value);
+    if (!missing.length) return;
+    applyWorkspaceWrites(missing);
+    window.dispatchEvent(new Event("preferenceschange"));
+    notifyPlanChange();
+  });
 }
 
 export function writeWorkspace(prepare: () => WorkspaceWrite | undefined): boolean | Promise<boolean> {
@@ -338,14 +347,13 @@ async function writeGatedWorkspace(prepare: () => WorkspaceWrite | undefined) {
       if (restorePending()) return false;
       await replayWorkspaceEdit();
       const change = prepare();
-      if (!change || !await beginWorkspaceEdit(activeGeneration(), change.writes)) return false;
-      try {
-        applyWorkspaceWrites(change.writes);
-      } catch (error) {
-        await finishWorkspaceEdit(false);
-        throw error;
-      }
-      await finishWorkspaceEdit(true);
+      if (!change) return false;
+      const expected = change.writes.map(({ key }) => ({ key, value: localStorage.getItem(key) }));
+      if (!await beginWorkspaceEdit(activeGeneration(), change.writes, expected)) return false;
+      // The edit is committed in IndexedDB. A failed projection leaves the
+      // complete redo payload available to recovery and the next writer.
+      applyWorkspaceWrites(change.writes);
+      await finishWorkspaceEdit();
       change.onCommit?.();
       return true;
     });
@@ -358,7 +366,10 @@ export async function settleLegacyPlan(id: string, previous?: string | null): Pr
   if (!migrationTest) return settlePlan(id, previous);
   return navigator.locks.request(writerLock, async () => {
     const committed = settlePlan(id, previous);
-    await finishLegacyPublication(id, committed);
+    const planKey = generationPlan(id);
+    const value = committed ? localStorage.getItem(planKey) : null;
+    await finishLegacyPublication(id, value === null ? undefined : { key: planKey, value },
+      previous === undefined ? undefined : generationPlan(previous));
     return committed;
   });
 }
@@ -373,12 +384,12 @@ export function settleTargetPlan(id: string, previous?: string | null) {
         notifyPlanChange();
       }
       settlePlan(id, previous);
-      await finishTargetGeneration(id, true);
+      await finishTargetGeneration(id, generationPlan(id));
       return true;
     }
     if (target?.kind === "published") return true;
     const committed = settlePlan(id, previous);
-    if (target) await finishTargetGeneration(id, committed);
+    if (target) await finishTargetGeneration(id, generationPlan(id));
     return committed;
   });
 }
@@ -518,10 +529,17 @@ export function readWorkspace(
           await replayWorkspaceEdit();
           check();
           if (!targetMigration) {
-            if (!await beginLegacyPublication(id, activeGeneration())) return false;
+            const previous = activeGeneration();
+            const previousKey = generationPlan(previous);
+            const expected = [{ key: previousKey, value: localStorage.getItem(previousKey) }];
+            if (!await beginLegacyPublication(id, previous, expected)) return false;
             localStorage.setItem(pendingKey, id);
             const committed = commitRestore(next);
-            if (committed) await finishLegacyPublication(id, true).catch(() => {});
+            if (committed) {
+              const key = generationPlan(id);
+              const value = localStorage.getItem(key);
+              if (value !== null) await finishLegacyPublication(id, { key, value }, previousKey).catch(() => {});
+            }
             return committed;
           }
           if (!await reserveTargetGeneration(id)) return false;
