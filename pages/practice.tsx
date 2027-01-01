@@ -108,7 +108,7 @@ function Starter({
       )}
       <form
         className="panel editor"
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
           if (pending.current || missing) return;
           const response = String(
@@ -130,7 +130,7 @@ function Starter({
           pending.current = true;
           setSaving(true);
           if (
-            save({
+            await save({
               ...plan,
               ...(!bank && { selected: company, selectedRole: role?.id }),
               attempts: [attempt, ...plan.attempts],

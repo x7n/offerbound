@@ -70,7 +70,7 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
     label: string;
   }>();
   const [message, setMessage] = useState("");
-  function store(entry: Pending) {
+  async function store(entry: Pending) {
     const target = pending ? readWorkspace() : workspace;
     if (!target || typeof target === "string") {
       setMessage(
@@ -118,7 +118,7 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
         next.defaultProfile = undefined;
       }
     }
-    if (!save(next)) {
+    if (!await save(next)) {
       setPending(entry);
       return;
     }
@@ -299,14 +299,18 @@ export function Connections({
 }: Pick<Workspace, "plan" | "save"> & { agent: Agent }) {
   const profiles = profilesFor(plan);
   const models = testedModels(plan);
-  const busy = !!agent.running || !!agent.pending;
-  function update(next: Plan, message: string) {
+  const [saving, setSaving] = useState(false);
+  const busy = saving || !!agent.running || !!agent.pending;
+  async function update(next: Plan, message: string) {
     if (!defaultModel(next)) next.defaultProfile = undefined;
-    agent.setMessage(
-      save(next)
-        ? message
-        : "Could not save. Check browser storage and try again.",
-    );
+    setSaving(true);
+    try {
+      agent.setMessage(
+        await save(next) ? message : "Could not save. Check browser storage and try again.",
+      );
+    } finally {
+      setSaving(false);
+    }
   }
   async function test(profile: Profile, add: boolean, makeDefault = false) {
     const { id, provider, engine, name } = profile;

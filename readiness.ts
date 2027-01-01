@@ -1,3 +1,4 @@
+import Router from "next/router";
 import type { Session } from "./interviews";
 import {
   questions,
@@ -79,16 +80,19 @@ export function targetLink(
   company: Company,
   role?: Role,
   fromOpening?: string,
+  href = setupUrl(company, role, fromOpening),
 ) {
   return {
-    href: setupUrl(company, role, fromOpening),
-    onNavigate(event: { preventDefault: () => void }) {
+    href,
+    async onNavigate(event: { preventDefault: () => void }) {
       if (plan.selected === company.id && plan.selectedRole === role?.id)
         return;
-      if (!save({ ...plan, selected: company.id, selectedRole: role?.id })) {
-        event.preventDefault();
+      event.preventDefault();
+      if (!await save({ ...plan, selected: company.id, selectedRole: role?.id })) {
         onSaveError("Could not save. Check browser storage and try again.");
+        return;
       }
+      await Router.push(href).catch(() => onSaveError("Saved, but could not open the company."));
     },
   };
 }

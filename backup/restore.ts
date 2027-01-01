@@ -1,7 +1,7 @@
 import { pinnedTarget, practiceTarget } from "../answer";
 import { matchesDraft } from "../interviews";
 import { currentDefaults } from "../LocalDate";
-import { activeGeneration, publishRestore, questions, readPlanStorage, type Company, type Plan, type Workspace } from "../plan";
+import { activeGeneration, questions, readPlanStorage, type Company, type Plan, type Workspace } from "../plan";
 import { matchesVersion, openExperience, settleRestore, withLibrary } from "../resume/store";
 import { projection } from "../watches";
 import { BackupError, companyRecord, compare, inspect, project, unchanged, type Snapshot } from "./format";
@@ -169,11 +169,9 @@ export async function restore(review: ReturnType<typeof preview>, includeDefault
           ]);
         } finally { experience.close(); }
       }
-      await publishRestore(id, () => {
-        check();
-        if (!workspace.save({ ...next, restoreId: id, defaults: settings ? { ...settings, generation: id } : next.defaults }))
-          throw new BackupError("Could not save the restore. Check browser storage and inspect again.");
-      });
+      if (!await workspace.publish({
+        ...next, restoreId: id, defaults: settings ? { ...settings, generation: id } : next.defaults,
+      }, check)) throw new BackupError("Could not save the restore. Check browser storage and inspect again.");
     } catch (error) {
       await settleRestore(db);
       throw error;

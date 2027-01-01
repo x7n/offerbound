@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 
-const key = "offerbound.preferences.v1";
+export const preferencesKey = "offerbound.preferences.v1";
 
 const LocalDate = createContext("");
 
@@ -27,7 +27,7 @@ export function useLocalDate() {
 function read() {
   try {
     const plan = JSON.parse(readPlanStorage() || "null");
-    const raw = localStorage.getItem(key);
+    const raw = localStorage.getItem(preferencesKey);
     // A restore publishes a new generation in the same write as the plan.
     // Later General edits stay in preferences and can never overwrite records.
     if (plan?.defaults && storedPreferences(raw).generation !== plan.defaults.generation)
@@ -76,19 +76,23 @@ export function General() {
   const preferences = usePreferences();
   const [error, setError] = useState(false);
   function save(change: Partial<typeof preferences>) {
-    try {
-      const workspace = readWorkspace();
-      if (!workspace) throw Error();
+    const workspace = readWorkspace();
+    if (!workspace) return setError(true);
+    const saved = writeWorkspace(() => {
+      if (!workspace.isCurrent()) return;
       const defaults = { ...currentDefaults(), ...change };
-      const existing = storedPreferences(localStorage.getItem(key));
-      if (!writeWorkspace(workspace.isCurrent, key, JSON.stringify({
+      const existing = storedPreferences(localStorage.getItem(preferencesKey));
+      const value = JSON.stringify({
         ...existing, ...defaults, generation: workspace.plan.defaults?.generation,
-      }))) throw Error();
-      window.dispatchEvent(new Event("preferenceschange"));
-      setError(false);
-    } catch {
-      setError(true);
-    }
+      });
+      if (!workspace.isCurrent()) return;
+      return {
+        writes: [{ key: preferencesKey, value }],
+        onCommit: () => window.dispatchEvent(new Event("preferenceschange")),
+      };
+    });
+    if (typeof saved === "boolean") setError(!saved);
+    else void saved.then(ok => setError(!ok));
   }
   return (
     <section className="panel preferences">

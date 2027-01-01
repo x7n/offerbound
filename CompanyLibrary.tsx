@@ -457,8 +457,11 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
     if (!draft) return false;
     const updated = put(pinned, draft);
     const saved = company ? updateCompany({ ...company, sessions: updated }) : save({ ...plan, sessions: updated });
-    if (saved) rememberDraft(restartKey(company, draft), draft.id);
-    return saved;
+    const remember = (ok: boolean) => {
+      if (ok) rememberDraft(restartKey(company, draft), draft.id);
+      return ok;
+    };
+    return typeof saved === "boolean" ? remember(saved) : saved.then(remember);
   }
   function historyEntry(s: Session) {
     return <SessionHistory key={s.id} session={s} company={company} restart={restart}
@@ -532,7 +535,7 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
         title={q ? "Edit question" : "Add question"}
         quiet={!!q}
         action="Save question"
-        submit={(get, data) => {
+        submit={async (get, data) => {
           if (!get("text").trim()) return "Enter a prompt.";
           const brief = focus
             .array()
@@ -575,7 +578,7 @@ export function Questions({ company, plan, save, update, triggerOnly, origin, ba
               roles: owner && (companies === "all" || companies.includes(owner.id))
                 ? data.getAll("roles").map(String) : q?.roles ?? [],
           });
-          const saved = owner ? updateCompany({ ...owner, questions }) : save({ ...plan, questions });
+          const saved = await (owner ? updateCompany({ ...owner, questions }) : save({ ...plan, questions }));
           let category = query.category?.toString();
           if (saved && filterTag && q?.tags?.some(tag => tag.id === requestedCategory) &&
               !selectedTags.some(label => label.toLowerCase() === filterTag)) {

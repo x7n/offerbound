@@ -145,8 +145,8 @@ function Shortlist({
     onSaveError(message);
   }
   const navigation = { plan, save, onSaveError: navigationError };
-  function practice(selected: string | null) {
-    if (!save({ ...plan, selected, selectedRole: undefined })) {
+  async function practice(selected: string | null) {
+    if (!await save({ ...plan, selected, selectedRole: undefined })) {
       navigationError("Could not save. Check browser storage and try again.");
       return;
     }
@@ -154,7 +154,7 @@ function Shortlist({
       .push(selected ? practiceUrl(plan.companies.find(c => c.id === selected)) : "/practice")
       .catch(() => navigationError("Could not open Question Bank."));
   }
-  function add(data: FormData) {
+  async function add(data: FormData) {
     if (saving) return;
     clearStatus();
     const value = normalizeName(companyName ?? "");
@@ -168,8 +168,10 @@ function Shortlist({
       if (roles.some((r) => matches(r.title, title)))
         return setError("This role is already saved.");
       const role = { id: crypto.randomUUID(), title, level, location: "" };
-      if (!save({ ...plan, standaloneRoles: [...roles, role] }))
-        return setError("Could not save. Check browser storage and try again.");
+      setSaving(true);
+      const saved = await save({ ...plan, standaloneRoles: [...roles, role] });
+      setSaving(false);
+      if (!saved) return setError("Could not save. Check browser storage and try again.");
       setFilters({ ...filters, view: "active", active: initialFilters.active });
       cancel();
       onSaved("Saved target " + title + ".", false);
@@ -195,8 +197,9 @@ function Shortlist({
     } else if (title) {
       ({ company, role } = attachRole(company, title));
     }
+    setSaving(true);
     if (
-      !save({
+      !await save({
         ...plan,
         selected: company.id,
         selectedRole: role?.id,
@@ -204,10 +207,11 @@ function Shortlist({
           ? plan.companies.map((c) => (c === existing ? company : c))
           : [...plan.companies, company],
       })
-    )
+    ) {
+      setSaving(false);
       return setError("Could not save. Check browser storage and try again.");
+    }
     setFilters({ ...filters, view: "active", active: initialFilters.active });
-    setSaving(true);
     onSaved("Saved target " + company.name + ".", true);
     void router
       .push(targetUrl(company, role))

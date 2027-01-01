@@ -125,11 +125,11 @@ function Editor({
       </small>
       <p>{file.usage}</p>
       <form
-        onSubmit={(event) => {
+        onSubmit={async (event) => {
           event.preventDefault();
           if (!valid) return;
           if (
-            !save({
+            !await save({
               ...plan,
               documents: { ...plan.documents, [filename]: [...history, value] },
             })

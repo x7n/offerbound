@@ -319,7 +319,7 @@ function Builder({
       },
     };
   }
-  function save() {
+  async function save() {
     const edited = new Map(
       stages.flatMap((s) => s.interviews.map((r) => [r.id, r] as const)),
     );
@@ -356,7 +356,7 @@ function Builder({
         "Name each stage and include at least one named round per stage. Use whole minutes from 1 to 480.",
       );
     if (
-      update({
+      await update({
         ...company,
         roles: put(company.roles, { ...role, stages: result.data }),
       })

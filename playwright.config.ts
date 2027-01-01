@@ -5,7 +5,7 @@ const baseURL = `http://127.0.0.1:${port}`;
 export default defineConfig({
   testDir: "tests",
   workers: process.env.CI ? 2 : undefined,
-  use: { baseURL, screenshot: "only-on-failure" },
+  use: { baseURL, browserName: process.env.OFFERBOUND_TEST_WEBKIT === "1" ? "webkit" : "chromium", screenshot: "only-on-failure" },
   webServer:
     process.env.OFFERBOUND_LIVE === "1"
       ? undefined
