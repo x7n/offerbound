@@ -384,6 +384,7 @@ test("Structured shortcuts, Follow and findings reveal independent disclosures",
   await push(page, { type: "evaluation", records: [records[0]], active: { itemId, roleId } });
   await expect(work.locator(".checking")).toBeInViewport();
   await push(page, { type: "complete", data: { feedback: { records }, usage: {} } }, true);
+  await expect(page.locator(".check-bar")).toContainText("Evaluation complete");
   await work.getByRole("link", { name: "Story 1" }).press("Enter");
   const edit = stories.first().locator("button");
   await expect(edit).toBeInViewport();
@@ -419,6 +420,7 @@ for (const key of ["Tab", "Shift+Tab", "Shorten then Shift+Tab", "Shorten across
       .replace("Reduced build time.", "Reduced build time." + detail));
     const records = outcomes(await start(page));
     await push(page, { type: "complete", data: { feedback: { records }, usage: {} } }, true);
+    await expect(page.locator(".check-bar")).toContainText("Evaluation complete");
     await page.getByRole("link", { name: "Story 1" }).press("Enter");
     const stories = page.locator("details.long-story");
     if (key === "Tab from role summary") {
