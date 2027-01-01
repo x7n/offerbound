@@ -97,7 +97,7 @@ export function BankList({ add, rows, total, context, page: requested, turn, sea
       <h1 tabIndex={-1}>Question Bank</h1>
       {add}
     </div>
-    <section className={"panel " + styles.panel} aria-label="Questions">
+    <section className={"panel full-width " + styles.panel} aria-label="Questions">
       <div className={styles.filters} data-open={open}>
         <label className={styles.search}>
           <span>Search</span>

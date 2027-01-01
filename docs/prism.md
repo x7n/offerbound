@@ -15,6 +15,11 @@ resolves to one of the same two palettes.
 - The document scrolls. The toolbar and sidebar stay in place with
   `position: sticky`. Offset any other sticky element by `--toolbar-height`,
   which is zero on phones where nothing stays in place.
+- Content starts one `--gutter` from the sidebar: 24 px, or 16 px at 550 px and
+  below. It stays left aligned and up to 960 px wide so text is easy to read.
+  Targets, Applications and the Question Bank list carry `full-width` and use
+  the whole pane. This replaces the centered column from the first release,
+  which left a wide blank gap beside the sidebar on large windows.
 - `main` is a size container. Respond to its width with `@container` so a page
   adapts when the sidebar hides. CSS modules use unnamed queries.
 - At 550 px and below, the toolbar is 46 px high and scrolls with the page.
