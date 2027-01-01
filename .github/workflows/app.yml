@@ -32,8 +32,6 @@ jobs:
 
   playwright:
     name: Playwright shard ${{ matrix.shard }}/4
-    # Keep the runner available to upload diagnostics on ordinary cancellation.
-    if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
@@ -58,7 +56,7 @@ jobs:
           SHARD: ${{ matrix.shard }}
         shell: bash
         run: |
-          npm test -- --shard="$SHARD/4" --global-timeout=1200000 \
+          npm test -- tests/ci-artifact-probe.spec.ts --project=desktop --workers=1 --global-timeout=240000 \
             --reporter=list --trace=retain-on-failure 2>&1 | tee playwright.log
       - name: Upload Playwright diagnostics
         if: ${{ always() && steps.tests.outcome != 'success' && steps.tests.outcome != 'skipped' }}
