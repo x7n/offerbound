@@ -13,12 +13,19 @@ export function TargetMigration() {
   const picker = useRef<HTMLInputElement>(null);
   const [review, setReview] = useState<Review>();
   const [busy, setBusy] = useState(false);
+  const [recovering, setRecovering] = useState(true);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   const [restored, setRestored] = useState(false);
 
   useEffect(() => {
-    void recoverTargetMigration().catch(() => setError("Could not recover an interrupted restore."));
+    let active = true;
+    void recoverTargetMigration().catch(() => {
+      if (active) setError("Could not recover an interrupted restore.");
+    }).finally(() => {
+      if (active) setRecovering(false);
+    });
+    return () => { active = false; };
   }, []);
 
   async function run(action: () => Promise<void>, progress: string, failure: string) {
@@ -67,7 +74,7 @@ export function TargetMigration() {
   }
 
   return (
-    <section className="panel backup" aria-labelledby="target-migration-title">
+    <section className="panel backup" aria-labelledby="target-migration-title" aria-busy={recovering}>
       <h2 id="target-migration-title">Mac target migration test</h2>
       <p>Move saved companies, roles and goals to an empty workspace using an unencrypted archive.</p>
       <div className="actions">

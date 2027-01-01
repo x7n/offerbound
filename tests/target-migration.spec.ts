@@ -71,26 +71,49 @@ async function preview(page: Page, archive: Buffer) {
 
 
 
-async function holdNextWorkspaceWrite(page: Page) {
-  await page.evaluate(name => {
+async function openOverlapSettings(page: Page) {
+  await page.goto("/agents");
+  const panel = page.getByRole("region", { name: "Mac target migration test" });
+  await expect(panel).toHaveAttribute("aria-busy", "false");
+  await expect(panel.getByRole("alert")).toHaveCount(0);
+}
+
+async function holdNextWorkspaceWrite(page: Page, appearanceOnly: boolean) {
+  await page.evaluate(({ name, appearanceOnly }) => {
     const request = navigator.locks.request.bind(navigator.locks);
-    const state = { held: false, release: () => {} };
+    const state = { scheduled: false, held: false, released: false, completed: false, trigger: "", release: () => {} };
+    let changingAppearance = false;
+    document.addEventListener("change", event => {
+      if (event.target instanceof HTMLSelectElement &&
+          event.target.getAttribute("aria-labelledby") === "appearance-label") {
+        changingAppearance = true;
+        queueMicrotask(() => { changingAppearance = false; });
+      }
+    }, { capture: true });
     Reflect.set(window, "migrationWriterBarrier", state);
     Object.defineProperty(navigator.locks, "request", {
+      configurable: true,
       value(lockName: string, options: LockOptions | LockGrantedCallback<unknown>, callback?: LockGrantedCallback<unknown>) {
         const settings = typeof options === "function" ? {} : options;
         const granted = typeof options === "function" ? options : callback!;
-        if (lockName !== name || state.held) return request(lockName, settings, granted);
+        if (lockName !== name || state.scheduled || (appearanceOnly && !changingAppearance))
+          return request(lockName, settings, granted);
+        state.scheduled = true;
+        state.trigger = changingAppearance ? "appearance-change" : "workspace-write";
         return request(lockName, settings, async lock => {
           await new Promise<void>(resolve => {
-            state.release = resolve;
+            state.release = () => { state.released = true; resolve(); };
             state.held = true;
           });
-          return granted(lock);
+          try {
+            return await granted(lock);
+          } finally {
+            state.completed = true;
+          }
         });
       },
     });
-  }, workspaceWriterLock);
+  }, { name: workspaceWriterLock, appearanceOnly });
 }
 
 async function waitForHeldWrite(page: Page) {
@@ -190,15 +213,16 @@ test.describe("test-gated target migration", () => {
 
   for (const edit of ["target", "preferences"]) {
     for (const first of ["writer", "import"]) {
-      test(`an overlapping ${edit} edit is serialized when the ${first} holds the writer lock first`, async ({ page, browser }) => {
+      test(`an overlapping ${edit} edit is serialized when the ${first} holds the writer lock first`, async ({ page, browser }, info) => {
         const archive = await source(page);
         const destination = await browser.newContext({ baseURL: new URL(page.url()).origin });
         try {
           const restorePage = await destination.newPage();
-          await restorePage.goto("/agents");
+          await openOverlapSettings(restorePage);
           await preview(restorePage, archive);
           const writer = await destination.newPage();
-          await writer.goto(edit === "target" ? "/targets" : "/agents");
+          if (edit === "preferences") await openOverlapSettings(writer);
+          else await writer.goto("/targets");
           if (edit === "target") {
             await writer.getByRole("button", { name: "Add target" }).click();
             await writer.getByLabel("Company name").fill("Overlapping Synthetic Edit");
@@ -208,9 +232,16 @@ test.describe("test-gated target migration", () => {
             : writer.getByLabel("Appearance").selectOption("dark");
           const restore = () => restorePage.getByRole("button", { name: "Import targets" }).click();
           const holder = first === "writer" ? writer : restorePage;
-          await holdNextWorkspaceWrite(holder);
+          const measureAppearance = first === "writer" && edit === "preferences";
+          await holdNextWorkspaceWrite(holder, measureAppearance);
           await (first === "writer" ? write() : restore());
           await waitForHeldWrite(holder);
+          if (measureAppearance) {
+            expect(await holder.evaluate(() => {
+              const { trigger, released } = Reflect.get(window, "migrationWriterBarrier");
+              return { trigger, released };
+            })).toEqual({ trigger: "appearance-change", released: false });
+          }
           await (first === "writer" ? restore() : write());
           await waitForQueuedWrite(holder);
           const contents = () => restorePage.evaluate(({ key, generation }) => ({
@@ -220,6 +251,18 @@ test.describe("test-gated target migration", () => {
           expect(await contents()).toEqual({ plan: null, generation: null, preferences: null });
           await expect(writer.getByText(/Could not save/)).toHaveCount(0);
           await releaseWrite(holder);
+          if (measureAppearance) {
+            const evidence = () => holder.evaluate(() => {
+              const { trigger, held, released, completed } = Reflect.get(window, "migrationWriterBarrier");
+              return { trigger, held, released, completed };
+            });
+            await expect.poll(evidence).toEqual({
+              trigger: "appearance-change", held: true, released: true, completed: true,
+            });
+            await info.attach("general-writer-barrier", {
+              body: JSON.stringify(await evidence()), contentType: "application/json",
+            });
+          }
           if (first === "writer") {
             await expect(restorePage.getByText("Choose an empty workspace before importing.")).toBeVisible();
             if (edit === "target")

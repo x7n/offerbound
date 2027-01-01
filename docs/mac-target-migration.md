@@ -105,7 +105,10 @@ the isolated Mac profile, preview the archive, and import it. In Targets,
 open the company and the second role. Quit and reopen the same profile,
 then verify the role order, IDs, goal date and weekly hours. Compare the
 source inventory before and after downloading. The profile must start
-empty, including General preferences.
+empty, including General preferences. Use a fresh isolated profile for
+each candidate build. Earlier unpublished prototypes used fence records
+without authoritative values. Keep their scratch profiles separate
+because the current test build cannot verify those records as writable.
 
 ## Issue #135 verification
 
@@ -117,7 +120,9 @@ empty, including General preferences.
   values after another renderer saves in the same generation. Recovery
   checks interrupt ordinary edits, fail projection after the watch tenant
   write, and interrupt import at staging, before projection, and after
-  publication.
+  publication. The overlap harness waits for Settings recovery and holds
+  one lock request. WebKit dev and production runs verified that the
+  General Appearance callback acquired, held, and released that lock.
 - The broader regular-build run passed 588 desktop and mobile checks. The
   Usage integration run passed 263. The final regular build passed 204
   Settings, legacy backup, and gate-off checks, including synchronous
