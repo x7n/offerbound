@@ -786,3 +786,52 @@ test("dates above a title do not hide the company and place below it", () => {
     }
   }
 });
+
+test("a private Chinese label in brackets or after any symbol stays local", () => {
+  const role = "星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 主导网关重构。";
+  for (const [line, secret] of [
+    ["【姓名】王某", "王某"], ["【联系人】王某", "王某"], ["【微信】abc123", "abc123"], ["【地址】上海市浦东新区示例路", "示例路"], ["【籍贯】湖南", "湖南"],
+    ["【电话】8765 4321", "4321"], ["[微信] abc123", "abc123"], ["[联系人] 王某", "王某"], ["「微信」abc123", "abc123"], ["（联系人）王某", "王某"], ["【姓名】：王某", "王某"],
+    ["★ 联系人 王某", "王某"], ["➢ 联系人 王某", "王某"], ["① 联系人 王某", "王某"], ["◆ 联系人 王某", "王某"], ["✔ 【联系人】 王某", "王某"],
+    ["（1）联系人 王某", "王某"], ["一、联系人 王某", "王某"], ["“微信” mingyuan", "mingyuan"], ["（微信 abc123）", "abc123"], ["【微信 abc123】", "abc123"],
+    ["【电话】（微信同号）8765 4321", "4321"], ["【WeChat】abc123", "abc123"], ["十年经验 【微信】abc123", "abc123"], ["十年经验 【籍贯】湖南", "湖南"], ["十年经验 【年龄】 47岁", "47岁"],
+  ]) {
+    expect(safeLine(line), line).toBe(false);
+    expect(safeLine("- " + line), line).toBe(false);
+    expect(maskContacts(line), line).not.toContain(secret);
+    for (const text of [`个人优势\n关注支付可靠性。\n${line}\n\n工作经历\n${role}`, `工作经历\n${role}\n- ${line}`, `技能\n语言：Java\n${line}\n\n工作经历\n${role}`]) {
+      const { fields } = normalizeImport(text);
+      expect(JSON.stringify(prepare(text, destination, fields.template).approval?.input ?? ""), text).not.toContain(secret);
+      expect(JSON.stringify(checkSelection({ ...fields, revision: 0, receipts: [], findings: [] }, true).task), text).not.toContain(secret);
+    }
+  }
+  for (const row of ["【姓名】\n王某", "【微信】\nmingyuan"]) {
+    const text = "技能\n语言：Java\n" + row + "\n\n工作经历\n" + role;
+    const { fields } = normalizeImport(text);
+    expect(JSON.stringify(checkSelection({ ...fields, revision: 0, receipts: [], findings: [] }, true).task), row).not.toMatch(/王某|mingyuan/);
+    expect(JSON.stringify(prepare(text, destination, fields.template).approval!.input), row).not.toMatch(/王某|mingyuan/);
+  }
+  for (const work of ["支持字段（姓名、手机号）脱敏", "微信 SDK", "【微信】小程序开发", "微信小程序", "对接微信支付与邮件通知，覆盖 30 万用户。", "★ 接入钉钉与飞书", "飞书 | 2019.03-2022.05", "飞书（2019.03-2022.05）", "[飞书]2019.03-2022.05"]) {
+    expect(safeLine(work), work).toBe(true);
+    expect(maskContacts(work), work).toBe(work);
+  }
+});
+
+test("dates above a title never cost the undated role above them", () => {
+  const first = "Acme\nEngineer\n- Built tools.\n2015 - 2019\nDeveloper\nPine\nPortland, OR\n- Led releases.";
+  const repeated = ["2019 - 2022\nEngineer\nAcme\nPortland, OR\n- Built tools.", "2015 - 2019\nDeveloper\nPine\nSalem, OR\n- Led releases.", "2012 - 2015\nAnalyst\nOak\nBend, OR\n- Wrote reports."].join("\n");
+  const chinese = ["2019年3月 - 至今\n高级工程师\n星河科技有限公司\n上海\n- 主导重构。", "2015年3月 - 2019年2月\n技术经理\n云帆物流有限公司\n北京\n- 设计平台。"].join("\n");
+  for (const [text, expected, dates] of [
+    ["EXPERIENCE\n" + first, [["Acme", "Engineer", "", 1], ["Pine", "Developer", "", 1]], ["2015 - 2019"]],
+    ["EXPERIENCE\n" + repeated, [["Acme", "Engineer", "", 1], ["Pine", "Developer", "", 1], ["Oak", "Analyst", "", 1]], ["2019 - 2022", "2015 - 2019", "2012 - 2015"]],
+    ["工作经历\n" + chinese, [["星河科技有限公司", "高级工程师", "", 1], ["云帆物流有限公司", "技术经理", "", 1]], ["2019年3月 - 至今", "2015年3月 - 2019年2月"]],
+  ] as const) {
+    const { fields, matches } = normalizeImport(text);
+    expect(roles(fields), text).toEqual(expected);
+    expect(reviewDocument({ text, matches }, fields).rows.filter(row => row.label === "Unassigned").map(row => row.text), text).toEqual(dates);
+    expect(prepare(text, destination).approval?.input.task.experience, text).toHaveLength(expected.length);
+    const checks = sourceChecks({ text });
+    for (const { employer, roles } of fields.companies) for (const role of roles)
+      expect(checks.supports(role.stories[0], { employer, ...role }), text).toBe(true);
+  }
+});

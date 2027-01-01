@@ -79,22 +79,27 @@ const contact = `(?:${product}|${channel})`;
 const identity = `(?:姓名|名字|昵称|暱稱|(?:英文|中文|曾用|常用)名|性别|性別|年龄|年齡|民族|国籍|國籍|籍贯|籍貫|生日|出生(?:日期|年月日|年月|地)?|身份证|身份證|护照|護照|证件|證件|(?:户口|户籍|戶口|戶籍)(?:所在地|地)?|驾照|駕照|驾驶证|駕駛證|婚姻|婚育|婚否|政治面貌|宗教信仰|健康状况|健康狀況|身高|体重|體重|血型|工作许可|工作許可|签证|簽證|联系人|联络人|聯繫人|聯絡人|证明人|證明人|推荐人|推薦人|介绍人|汇报对象|匯報對象|配偶|离职原因|離職原因|薪(?:资|資|酬|水)(?!${han}{0,6}(?:经理|主管|总监|专员|顾问|专家|分析师|负责人))|工资|年薪|月薪|住址|地址|现住|家住|居住|居地|现居|現居|所在地|所在城市|父亲|母亲|父母|家属|子女|上级|直接领导(?!\\s*(?:\\d|${han}{4}))|直属领导|(?:直属|直接|前|原)(?:主管|经理)|(?:前|原)领导|(?:个人|基本)(?:信息|资料))`;
 const suffixWord = String.raw`[^\S\n]*(?:ID|同号|同號|号码|號碼|号|號|账号|帐号|账户|賬號|帳號|地址|群号|群|名称|名|信息|资料|状况|狀況|状态|類型|类型|要求|期望|城市|地)`;
 const suffix = `(?:${suffixWord})?`;
-const fieldStart = String.raw`(?=\S)(?<=(?:^|[\n|｜·•▪●◦;；，,。！？\t]|[^\S\n]{2})\s*(?:[-+*–]\s+|\d{1,2}[.)、．]\s*)?[*_~\x60]*)`;
-const fieldEnd = String.raw`(?=[^\S\n]*(?:$|[\n|｜·•▪●◦;；，。]))`;
-const marks = String.raw`${qualifier}[*_~\x60]*`;
+// A field opens after a separator, whatever symbols, brackets or list number
+// come first. Closing brackets and emphasis can follow its label or value.
+const symbols = String.raw`[^\p{L}\p{Nd}]*`;
+const fieldStart = String.raw`(?=\p{L})(?<=(?:^|[\n|｜·•▪●◦;；，,。！？\t]|[^\S\n]{2})${symbols}(?:(?:\d{1,2}|[一二三四五六七八九十]{1,3})[.)）、．]${symbols})?)`;
+const closer = String.raw`[^\S\n]*[\p{Pe}\p{Pf}"'*_~\x60]`;
+const closing = `(?:${closer})*(?!${closer})`;
+const fieldEnd = String.raw`(?=${closing}[^\S\n]*(?:$|[\n|｜·•▪●◦;；，。]))`;
+const marks = closing + qualifier + closing;
 const date = String.raw`(?:\d{1,2}[./])?(?:19|20)\d{2}(?!\d)(?:\s*年|[./-]\d{1,2}(?!\d)|\s*(?:\p{Pd}|[~～至到])+\s*(?:(?:19|20)\d{2}(?!\d)|[^\d\s]))`;
-const link = String.raw`\s*(?:\p{Pd}\s*)?(?!${date})`;
+const link = String.raw`\s*(?!\s)(?:\p{Pd}\s*(?!\s))?(?!${symbols}${date})`;
 const numbered = String.raw`(?:\d{5}|\d[\d ()+-]{4,}${fieldEnd}|(?=[!-~]*\d)[!-~]{5,}${fieldEnd})`;
-const weChat = String.raw`\b(?:WeChat|Weixin)(?:(?:\s*(?:ID|号))?${marks}\s*[:：]|\s*(?:ID|号)\s*(?=[!-~]{5,}${fieldEnd})|\s+(?=[!-~]*\d)(?=[!-~]*[a-z])(?=[!-~]{5,}${fieldEnd}))`;
+const weChat = String.raw`\b(?:WeChat|Weixin)(?:(?:\s*(?:ID|号))?${marks}\s*[:：]|\s*(?:ID|号)${marks}\s*(?=[!-~]{5,}${fieldEnd})|(?=[^\p{L}\p{N}])${marks}\s*(?=[!-~]*\d)(?=[!-~]*[a-z])(?=[!-~]{5,}${fieldEnd}))`;
 export const privateLabel = new RegExp(String.raw`(?=\S)(?:` + [
   // Any short label that ends in one of these words, before a colon.
   String.raw`(?:(?<!${han})(?:${han}[^\S\n]*){0,20}${padded(`(?:${contact}|${identity})` + suffix)}(?:[^\S\n]*\d{1,2})?${marks}\s*[:：=＝]|${weChat})\s*[*_~\x60]*`,
   // An identity word that opens a field, or sits beside its own value.
-  fieldStart + padded(owner + identity),
-  String.raw`(?<!${han})${padded(owner + identity + suffix)}${marks}(?:是|为|爲)?(?=\d|[男女]|${cities}|${han}{2,3}[省市])`,
-  String.raw`(?:(?<![表实出体发呈])[现現]居住?|(?<!${han})(?:${owner}(?:现住|家住|籍贯|籍貫|居住[于在]|出生[于於])))(?=[^\S\n]*[${han}\d])(?![民家])`,
+  fieldStart + padded(owner + identity) + marks,
+  String.raw`(?<!${han})${padded(owner + identity + suffix)}${marks}[^\S\n]*(?:是|为|爲)?(?=\d|[男女]|${cities}|${han}{2,3}[省市])`,
+  String.raw`(?:(?<![表实出体发呈])[现現]居住?|(?<!${han})(?:${owner}(?:现住|家住|籍贯|籍貫|居住[于在]|出生[于於])))(?=${closing}[^\S\n]*[${han}\d])(?![民家])`,
   // A contact channel needs a copula, or an account or number after it.
-  String.raw`(?<!${han})${padded(owner + contact + suffix)}${marks}\s*(?:是|为|爲|${link}(?=${numbered}))`,
+  String.raw`(?<!${han})${padded(owner + contact + suffix)}${marks}(?:\s*(?:是|为|爲)|${link}(?=${numbered}))`,
   String.raw`${fieldStart}${padded(owner + contact + suffix)}${marks}${link}(?=[!-~]{5,}${fieldEnd})(?:(?<!\n\s*)|(?=\S+\s*$))`,
   String.raw`${fieldStart}${padded(`${owner}(?:(?:${channel})${suffix}|(?:${product})${suffixWord})`)}${marks}\s*(?:[|｜]\s*|$)`,
 ].join("|") + ")", "iu");

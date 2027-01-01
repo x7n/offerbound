@@ -447,7 +447,7 @@ export function strayDates(lines: string[], start: number, index: number) {
   return !dates && index >= start + count && leadingDates(lines, index);
 }
 export function leadingDates(lines: string[], index: number) {
-  return datesRow(lines[index]) && titleIndex(lines, index) !== undefined;
+  return datesRow(lines[index]) && (titleIndex(lines, index) !== undefined || hasRole(lines[index + 1] ?? ""));
 }
 
 // An undated title by area below an unfinished bullet is the rest of it.
@@ -468,7 +468,7 @@ export function startsRole(lines: string[], start: number, index: number) {
   if (datesRow(line) || datesRow(lines[index + 1])) {
     const { count, dates } = describe(lines, start);
     const body = start + count;
-    if (datesRow(line)) return index >= body && !!dates && (leadingDates(lines, index) || hasRole(lines[index + 1] ?? "")) &&
+    if (datesRow(line)) return index >= body && !!dates && leadingDates(lines, index) &&
       !connects(clean(lines[index - 1]), clean(line));
     if (index + 1 < body) return false;
   }
