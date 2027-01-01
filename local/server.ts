@@ -53,7 +53,7 @@ const server = createServer(async (req, res) => {
     return handle(req, res);
   res.setHeader("Cache-Control", "no-store");
   if (
-    req.method !== "POST" ||
+    (req.method !== "POST" && !(usage && req.method === "DELETE")) ||
     headers.origin !== "http://" + host ||
     headers["sec-fetch-site"] !== "same-origin" ||
     headers["content-type"] !== "application/json"
@@ -64,6 +64,7 @@ const server = createServer(async (req, res) => {
   if (usage) {
     try {
       if (!ledger || shutdown.signal.aborted) throw Error();
+      if (req.method === "DELETE") ledger.clear();
       const body = JSON.stringify(ledger.read());
       res.writeHead(200, { "Content-Type": "application/json" }).end(body);
     } catch {

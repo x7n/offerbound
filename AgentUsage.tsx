@@ -1,12 +1,12 @@
 import { openDB } from "idb";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent, type ReactNode } from "react";
 import { z } from "zod";
 import { receipt } from "./agents";
 import { useLocalDate } from "./LocalDate";
 import type { Plan } from "./plan";
 import {
   combine, report, savedUsage, shiftDay, usageLog,
-  type Grouping, type SavedReceipt, type Summary, type Unit, type UsageLog,
+  type Grouping, type SavedReceipt, type UsageLog, type UsageReport,
 } from "./usage";
 
 const resumeReceipt = receipt.extend({ task: z.string() });
@@ -28,10 +28,10 @@ async function resumeReceipts(): Promise<SavedReceipt[]> {
   }
 }
 
-async function readLog(): Promise<UsageLog | undefined> {
+async function readLog(method = "POST"): Promise<UsageLog | undefined> {
   if (location.hostname !== "127.0.0.1" || location.protocol !== "http:") return;
   const response = await fetch("/local-usage", {
-    method: "POST",
+    method,
     headers: { "Content-Type": "application/json" },
     credentials: "omit",
     redirect: "error",
@@ -43,9 +43,12 @@ async function readLog(): Promise<UsageLog | undefined> {
 
 type Records = { log?: UsageLog; resumes?: SavedReceipt[] };
 
-function useRecords(plan: Plan) {
+const receiptCutoffKey = "offerbound.usage-cleared";
+
+function useRecords(plan: Plan, clearing: boolean) {
   const [records, setRecords] = useState<Records>();
   useEffect(() => {
+    if (clearing) return;
     let latest = 0;
     async function load() {
       if (document.hidden) return;
@@ -61,9 +64,10 @@ function useRecords(plan: Plan) {
       latest = -1;
       document.removeEventListener("visibilitychange", load);
     };
-  }, [plan]);
-  return records;
+  }, [plan, clearing]);
+  return [records, setRecords] as const;
 }
+
 
 function shortDay(day: string, year = false) {
   return new Date(day + "T12:00").toLocaleDateString("en-US", {
@@ -71,42 +75,186 @@ function shortDay(day: string, year = false) {
   });
 }
 
-function amount(value: number | undefined, unit: Unit) {
+const number = new Intl.NumberFormat("en-US");
+const compact = new Intl.NumberFormat("en-US", { notation: "compact", maximumFractionDigits: 1 });
+const currency = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
+
+function money(value: number | undefined) {
   if (value === undefined) return "Unknown";
-  if (unit === "tokens") return value.toLocaleString("en-US");
   if (value > 0 && value < 0.005) return "<$0.01";
-  return value.toLocaleString("en-US", { style: "currency", currency: "USD" });
+  return currency.format(value);
 }
 
-function gaps({ unpriced, unreported }: Summary) {
-  return [unpriced && unpriced + " unpriced", unreported && unreported + " unreported"].filter(Boolean);
+function TokenCount({ value }: { value: number | undefined }) {
+  return value === undefined ? "Unknown" :
+    <span title={number.format(value)} aria-label={number.format(value)}>{compact.format(value)}</span>;
 }
 
 const periods = { "7": "Last 7 days", "14": "Last 14 days", "30": "Last 30 days" };
+const dimensions = { feature: "Workflow", agent: "Agent", model: "Model" };
 
-export function AgentUsage({ plan }: { plan: Plan }) {
+function UsageRanking({ data, grouping }: { data: UsageReport; grouping: Grouping }) {
+  return <div className="usage-ranking">
+    <div className="usage-rank-grid usage-rank-head" aria-hidden="true">
+      <span>{dimensions[grouping]}</span><span />
+      <span>Spend</span><span>Share</span><span>Runs</span><span>Cost / run</span>
+    </div>
+    {data.groups.map((group, index) => <WorkflowRow key={group.name} {...{ group, index }}
+      total={data.spend} peak={data.groups[0].spend} />)}
+  </div>;
+}
+
+function WorkflowRow({ group, index, total, peak }: {
+  group: UsageReport["groups"][number]; index: number; total?: number; peak?: number;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const id = "usage-workflow-" + index;
+  const spend = money(group.spend);
+  const percent = total && group.spend !== undefined ? 100 * group.spend / total : undefined;
+  const share = percent === undefined ? "—" : percent > 0 && percent < 0.1 ? "<0.1%" :
+    new Intl.NumberFormat("en-US", { maximumFractionDigits: 1 }).format(percent) + "%";
+  return <div className="usage-rank-row">
+    <button type="button" className="usage-rank-grid usage-rank-button" aria-expanded={expanded}
+      aria-controls={id} onClick={() => setExpanded(!expanded)}
+      aria-label={`${group.name}, Spend ${spend}, Share ${share === "—" ? "unavailable" : share}, Runs unavailable, Cost per run unavailable`}>
+      <span className="usage-rank-name">{group.name}</span>
+      <span className="usage-rank-bar" aria-hidden="true">
+        <i style={{ width: `${peak ? 100 * (group.spend ?? 0) / peak : 0}%` }} />
+      </span>
+      <strong className="usage-rank-value">{spend}</strong>
+      <span className="usage-rank-value">{share}</span>
+      <span className="usage-rank-value usage-muted">—</span>
+      <span className="usage-rank-value usage-muted">—</span>
+      <svg className="usage-chevron" width="14" height="14" viewBox="0 0 16 16" fill="none"
+        stroke="currentColor" aria-hidden="true"><path d="m6 4 4 4-4 4" /></svg>
+    </button>
+    <dl className="usage-rank-detail" id={id} hidden={!expanded}>
+      <div><dt>Input tokens</dt><dd><TokenCount value={group.input} /></dd></div>
+      <div><dt>Output tokens</dt><dd><TokenCount value={group.output} /></dd></div>
+      <div><dt>AI calls</dt><dd>{number.format(group.count)}</dd></div>
+      <div><dt>Incomplete cost calls</dt><dd>{number.format(group.incomplete)}</dd></div>
+    </dl>
+  </div>;
+}
+
+function DailySpend({ days }: { days: UsageReport["days"] }) {
+  const [selected, setSelected] = useState<string>();
+  const [tabDay, setTabDay] = useState<string>();
+  const [tip, setTip] = useState<{ label: string; x: number }>();
+  const chart = useRef<HTMLDivElement>(null);
+  const details = useRef<HTMLDetailsElement>(null);
+  const buttons = useRef(new Map<string, HTMLButtonElement>());
+  const rows = useRef(new Map<string, HTMLTableRowElement>());
+  const peak = days.reduce((highest, day) => (day.spend ?? 0) > (highest?.spend ?? 0) ? day : highest,
+    undefined as UsageReport["days"][number] | undefined);
+  const tabStop = tabDay ?? peak?.day ?? days[0].day;
+
+  function showTip(button: HTMLButtonElement, label: string) {
+    const bar = button.getBoundingClientRect();
+    const plot = chart.current!.getBoundingClientRect();
+    setTip({ label, x: bar.left + bar.width / 2 - plot.left });
+  }
+
+  function focusDate(day: string) {
+    setTabDay(day);
+    buttons.current.get(day)?.focus();
+  }
+
+  function activate(day: string) {
+    details.current!.open = true;
+    setSelected(day);
+    setTabDay(day);
+    setTip(undefined);
+    const row = rows.current.get(day);
+    row?.scrollIntoView({ block: "nearest" });
+    row?.focus({ preventScroll: true });
+  }
+
+  function move(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    if (event.key === "Escape") setTip(undefined);
+    const destination = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: days.length - 1 }[event.key];
+    if (destination === undefined) return;
+    event.preventDefault();
+    focusDate(days[Math.max(0, Math.min(days.length - 1, destination))].day);
+  }
+
+  return <section className="usage-daily" aria-labelledby="usage-daily-title">
+    <div className="setting-row"><h3 id="usage-daily-title">Daily spend</h3><small>Known spend · USD</small></div>
+    {peak && <p className="usage-muted">Peak: {shortDay(peak.day, true)} · {money(peak.spend)}</p>}
+    <div className="usage-chart" ref={chart}>
+      <div className={days.length > 31 ? "usage-bars dense" : "usage-bars"} role="group"
+        aria-label="Daily spend chart. Use arrow keys to move between days and Enter to open daily values.">
+        {days.map(({ day, spend }, index) => {
+          const label = `${shortDay(day, true)} · ${money(spend)}`;
+          return <button key={day} type="button" aria-label={label} aria-pressed={selected === day}
+            aria-controls="usage-daily-values" tabIndex={tabStop === day ? 0 : -1}
+            ref={node => { if (node) buttons.current.set(day, node); else buttons.current.delete(day); }}
+            onPointerEnter={e => { if (e.pointerType !== "touch") showTip(e.currentTarget, label); }}
+            onPointerLeave={e => {
+              if (e.pointerType === "touch") return;
+              const focused = document.activeElement;
+              if (focused instanceof HTMLButtonElement && chart.current?.contains(focused)) {
+                showTip(focused, focused.getAttribute("aria-label") ?? "");
+              } else setTip(undefined);
+            }}
+            onFocus={e => showTip(e.currentTarget, label)} onBlur={() => setTip(undefined)}
+            onKeyDown={e => move(e, index)} onClick={() => activate(day)}>
+            {spend === undefined ? <span aria-hidden="true">?</span> :
+              !!spend && <i aria-hidden="true" style={{ height: `${100 * spend / peak!.spend!}%` }} />}
+          </button>;
+        })}
+      </div>
+      {tip && <div className="usage-tooltip" role="tooltip" style={{ left: `clamp(84px, ${tip.x}px, 100% - 84px)` }}>{tip.label}</div>}
+    </div>
+    <div className="usage-axis" aria-hidden="true">
+      <span>{shortDay(days[0].day, true)}</span>
+      {days.some(d => d.spend === undefined) && <span>? Unknown</span>}
+      {days.length > 1 && <span>{shortDay(days.at(-1)!.day, true)}</span>}
+    </div>
+    <details ref={details} id="usage-daily-values">
+      <summary>Daily values</summary>
+      <div className="usage-values" tabIndex={0} role="region" aria-label="Daily values">
+        <table aria-label="Daily estimated spend">
+          <thead><tr>{["Date", "Known spend", "AI calls", "Unknown cost"].map(name =>
+            <th key={name} scope="col">{name}</th>)}</tr></thead>
+          <tbody>{days.map(({ day, spend, count, incomplete }) => (
+            <tr key={day} data-selected={selected === day || undefined} tabIndex={-1}
+              ref={node => { if (node) rows.current.set(day, node); else rows.current.delete(day); }}
+              onKeyDown={e => { if (e.key === "Escape") focusDate(day); }}>
+              <th scope="row">{shortDay(day, true)}</th>
+              <td>{money(spend)}</td><td>{number.format(count)}</td><td>{number.format(incomplete)}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </details>
+  </section>;
+}
+
+export function AgentUsage({ plan, children }: { plan: Plan; children: ReactNode }) {
   const today = useLocalDate();
-  const records = useRecords(plan);
-  const [period, setPeriod] = useState("14");
+  const [clearing, setClearing] = useState(false);
+  const [records, setRecords] = useRecords(plan, clearing);
+  const [period, setPeriod] = useState("month");
   const [custom, setCustom] = useState({ first: today, last: today });
-  const [unit, setUnit] = useState<Unit>("tokens");
   const [grouping, setGrouping] = useState<Grouping>("feature");
-  const daily = useRef<HTMLDetailsElement>(null);
+  const [notice, setNotice] = useState("");
   const until = useRef<HTMLInputElement>(null);
-  const monthEnd = shiftDay(today.slice(0, 8) + "01", -1);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const historyTitle = useRef<HTMLHeadingElement>(null);
+  const previousEnd = shiftDay(today.slice(0, 8) + "01", -1);
   const { first, last } = period === "custom" ? custom :
-    period === "month" ? { first: monthEnd.slice(0, 8) + "01", last: monthEnd } :
+    period === "month" ? { first: today.slice(0, 8) + "01", last: today } :
+    period === "previous" ? { first: previousEnd.slice(0, 8) + "01", last: previousEnd } :
       { first: shiftDay(today, 1 - Number(period)), last: today };
-  const entries = useMemo(
-    () => records && combine(savedUsage(plan, records.resumes ?? []), records.log),
-    [plan, records],
-  );
-  const data = useMemo(
-    () => entries && report(entries, first, last, unit, grouping),
-    [entries, first, last, unit, grouping],
-  );
-  const years = first.slice(0, 4) !== last.slice(0, 4);
-  const peak = Math.max(...data?.days.map(d => d.total ?? 0) ?? [], 0);
+  const entries = useMemo(() => {
+    if (!records) return;
+    const cutoff = Number(localStorage.getItem(receiptCutoffKey));
+    const receipts = savedUsage(plan, records.resumes ?? []).filter(row => row.time >= cutoff);
+    return combine(receipts, records.log);
+  }, [plan, records]);
+  const data = useMemo(() => entries && report(entries, first, last, grouping),
+    [entries, first, last, grouping]);
 
   function apply(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -119,133 +267,106 @@ export function AgentUsage({ plan }: { plan: Plan }) {
       until.current?.reportValidity();
     } else setCustom(next);
   }
-  const clearProblem = () => until.current?.setCustomValidity("");
 
-  return (
+  async function clearHistory(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (clearing) return;
+    if ((event.nativeEvent as SubmitEvent).submitter?.getAttribute("value") !== "clear") {
+      dialog.current?.close();
+      return;
+    }
+    setClearing(true);
+    setNotice("");
+    dialog.current?.close();
+    try {
+      const cutoff = Date.now();
+      const log = await readLog("DELETE");
+      if (!log) throw Error();
+      localStorage.setItem(receiptCutoffKey, String(cutoff));
+      setRecords({ ...records, log });
+      setNotice("Usage history cleared.");
+      historyTitle.current?.focus();
+    } catch {
+      setNotice("Could not finish clearing usage history. Try again.");
+    } finally {
+      setClearing(false);
+    }
+  }
+
+  return <>
     <section className="panel usage" aria-labelledby="usage-title">
-      <div className="setting-row agent-toolbar">
-        <h2 id="usage-title">Agent Usage</h2>
-        <div className="usage-tools">
+      <div className="setting-row usage-header">
+        <div><h2 id="usage-title">AI usage</h2><p>Usage recorded by OfferBond on this device.</p></div>
+        <div className="usage-period">
           <select aria-label="Date range" value={period} onChange={e => {
             if (e.target.value === "custom") setCustom({ first, last });
             setPeriod(e.target.value);
           }}>
+            <option value="month">This month</option>
             {Object.entries(periods).map(([days, name]) => <option key={days} value={days}>{name}</option>)}
-            <option value="month">
-              {new Date(monthEnd + "T12:00").toLocaleDateString("en-US", { month: "long" })}
-            </option>
+            <option value="previous">Last month</option>
             <option value="custom">Custom dates</option>
           </select>
-          <select aria-label="Usage unit" value={unit} onChange={e => setUnit(e.target.value as Unit)}>
-            <option value="tokens">Tokens</option>
-            <option value="usd">Estimated USD</option>
-          </select>
+          <small>{shortDay(first, first.slice(0, 4) !== last.slice(0, 4))}
+            {first !== last && " – " + shortDay(last, true)} · Local time</small>
         </div>
       </div>
-      {period === "custom" && (
-        <form className="usage-custom" onSubmit={apply}>
-          <label>From<input type="date" name="first" required max={today} defaultValue={first} onInput={clearProblem} /></label>
-          <label>Through<input ref={until} type="date" name="last" required max={today} defaultValue={last} onInput={clearProblem} /></label>
-          <button>Apply</button>
-        </form>
-      )}
-      <div className="usage-summary" aria-live="polite" aria-atomic="true">
-        {!data ? <span>Reading recorded usage…</span> : !data.count ? <>
-          <strong>{entries?.length ? "No evaluations in these dates" : "No evaluations recorded yet"}</strong>
-          <span>{entries?.length ? "Try a different date range." :
-            "Usage appears here after you evaluate a resume or an interview answer with an agent."}{" "}
-            Other agent requests, such as resume scans and rewrites, are not counted.</span>
-        </> : <>
-          <strong>{data.total === undefined
-            ? unit === "usd" ? "Cost estimate unknown" : "Token total unknown"
-            : amount(data.total, unit) + (unit === "usd" ? " estimated USD" : " tokens")}</strong>
-          <span>{[
-            `${data.included} of ${data.count} ${unit === "usd" ? "priced" : "reported"}`, ...gaps(data),
-          ].join(" · ")}</span>
-          {unit === "usd" && <>
-            {data.sources.length > 0 && <span>
-              {data.sources.length > 1 ? "Mixes " : "Uses "}
-              {data.sources.map(s => `${s.name} (${s.count})`).join(" and ")}
-            </span>}
-            <span>Estimate only, separate from provider billing.</span>
-          </>}
+      {period === "custom" && <form className="usage-custom" autoComplete="off" onSubmit={apply}>
+        <label>From<input type="date" name="first" required max={today} defaultValue={first}
+          onInput={() => until.current?.setCustomValidity("")} /></label>
+        <label>Through<input ref={until} type="date" name="last" required max={today} defaultValue={last}
+          onInput={() => until.current?.setCustomValidity("")} /></label>
+        <button>Apply</button>
+      </form>}
+      <div role="status">
+        {!data ? <p>Reading recorded usage…</p> : <>
+          <dl className="usage-summary" aria-label="Usage summary">
+            <div><dt>Estimated spend</dt><dd>{money(data.spend)}</dd>
+              <small>{data.incomplete && data.spend !== undefined ? "Known costs only" : "USD"}</small></div>
+            <div><dt>Total tokens</dt><dd><TokenCount value={data.tokens} /></dd>
+              <small>{data.tokens === undefined ? "No complete token counts" : "Calls with complete counts"}</small></div>
+            <div><dt>AI calls</dt><dd>{number.format(data.count)}</dd></div>
+          </dl>
+          {!!data.incomplete && <p className="usage-incomplete">{number.format(data.incomplete)} of {number.format(data.count)} AI calls have unknown costs.</p>}
+          {!records?.log && <p className="usage-muted">Showing saved receipts only. The full usage log needs <code>npm run local</code>.</p>}
+          {!records?.resumes && <p className="usage-muted">Could not read earlier resume evaluations.</p>}
         </>}
-        {records && !records.log && <span>
-          Showing saved receipts only. The full usage log needs <code>npm run local</code>.
-        </span>}
-        {records && !records.resumes && <span>Could not read earlier resume evaluations.</span>}
       </div>
-      <details className="usage-details" hidden={!data?.count} onToggle={e => {
-        if (e.target !== e.currentTarget || e.currentTarget.open) return;
-        setGrouping("feature");
-        if (daily.current) daily.current.open = false;
-      }}>
-        <summary>Usage details</summary>
+      {data && (data.count ? <>
         <div className="setting-row usage-heading">
-          <h3>Breakdown</h3>
-          <select aria-label="Group usage by" value={grouping}
+          <h3>Spend by {dimensions[grouping].toLowerCase()}</h3>
+          <label>Group by <select aria-label="Group usage by" value={grouping}
             onChange={e => setGrouping(e.target.value as Grouping)}>
-            <option value="feature">Feature</option>
-            <option value="agent">Agent</option>
-            <option value="model">Model</option>
-          </select>
+            {Object.entries(dimensions).map(([key, name]) => <option key={key} value={key}>{name}</option>)}
+          </select></label>
         </div>
-        <ul className="usage-groups" aria-label={"Usage by " + grouping}>
-          {data?.groups.map(group => (
-            <li key={group.name}>
-              <div><strong>{group.name}</strong><strong>{amount(group.total, unit)}</strong></div>
-              <small>{[
-                data.total && group.total !== undefined && Math.round(100 * group.total / data.total) + "%",
-                `${group.included} of ${group.count} included`, ...gaps(group),
-              ].filter(Boolean).join(" · ")}</small>
-            </li>
-          ))}
-        </ul>
-        <div className="setting-row usage-heading">
-          <h3>Daily usage</h3>
-          <small>{shortDay(first, years || first === last)}
-            {first !== last && " - " + shortDay(last, true)} · Local time</small>
-        </div>
-        <div aria-hidden="true">
-          <div className={data && data.days.length > 31 ? "usage-bars dense" : "usage-bars"}>
-            {data?.days.map(day => (
-              <div key={day.day} title={`${shortDay(day.day, years)} · ${amount(day.total, unit)} · ${day.included}/${day.count} included`}>
-                {day.total === undefined ? "?" :
-                  day.total > 0 && <i style={{ height: 100 * day.total / peak + "%" }} />}
-              </div>
-            ))}
-          </div>
-          <div className="usage-axis">
-            <span>{shortDay(first)}</span>
-            {data?.days.some(d => d.total === undefined) && <span>? Unknown</span>}
-            {first !== last && <span>{shortDay(last)}</span>}
-          </div>
-        </div>
-        <details ref={daily}>
-          <summary>Daily values</summary>
-          <div className="usage-values" tabIndex={0} role="region" aria-label="Daily values">
-            {/* Soft hyphens let headings break at 320px in wider system fonts. */}
-            <table>
-              <thead><tr>{["Date", unit === "usd" ? "Est. USD" : "Tokens", "In\u00adcluded", "Un\u00adpriced", "Un\u00adreported"].map(name =>
-                <th key={name} scope="col">{name}</th>)}</tr></thead>
-              <tbody>{data?.days.map(day => (
-                <tr key={day.day}>
-                  <th scope="row">{shortDay(day.day, years)}</th>
-                  <td>{amount(day.total, unit)}</td>
-                  <td>{day.included}/{day.count}</td>
-                  <td>{day.unpriced}</td>
-                  <td>{day.unreported}</td>
-                </tr>
-              ))}</tbody>
-            </table>
-          </div>
-        </details>
-        <p className="usage-note">
-          Counts resume, behavioral answer and system design evaluations recorded by Offerbound
-          in this workspace. Other agent requests are not counted. Unreported requests returned no
-          complete token count. Unpriced requests have no usable price. Neither is counted as zero.
-        </p>
-      </details>
+        <UsageRanking key={grouping} data={data} grouping={grouping} />
+        <p className="usage-muted">Run counts and cost per run are unavailable when usage records don’t include run information.</p>
+        <DailySpend key={first + last} days={data.days} />
+      </> : <div className="usage-empty">
+        <strong>{entries?.length ? "No usage in this date range" : "No usage history"}</strong>
+        <p>{entries?.length ? "Choose a different date range." : "Usage appears after a recorded evaluation."}</p>
+      </div>)}
     </section>
-  );
+    {children}
+    <section className="panel usage-history" aria-labelledby="usage-history-title">
+      <h2 ref={historyTitle} tabIndex={-1} id="usage-history-title">Usage history</h2>
+      <div className="setting-row">
+        <p>{records?.log ? "Clear recorded usage across all dates." : "Start the local server to clear usage history."}</p>
+        <button type="button" disabled={!records?.log || !entries?.length || clearing}
+          onClick={() => dialog.current?.showModal()}>Clear usage history</button>
+      </div>
+      <p role="status">{clearing ? "Clearing usage history…" : notice}</p>
+      <dialog ref={dialog} aria-labelledby="clear-usage-title" aria-describedby="clear-usage-note">
+        <form onSubmit={clearHistory}>
+          <h2 id="clear-usage-title">Clear usage history?</h2>
+          <p id="clear-usage-note">This clears the local usage log and removes earlier receipts from this report. Your evaluations stay saved.</p>
+          <div className="actions">
+            <button type="submit">Cancel</button>
+            <button type="submit" value="clear" className="usage-confirm">Clear usage history</button>
+          </div>
+        </form>
+      </dialog>
+    </section>
+  </>;
 }

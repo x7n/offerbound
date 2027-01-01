@@ -32,15 +32,17 @@ const partial = [
 
 async function open(page: Page, requests: object[] | undefined, seed?: object) {
   await page.clock.setFixedTime(new Date("2026-12-31T13:00:00"));
-  await page.route("**/local-usage", route => requests
-    ? route.fulfill({ json: { since: at("2026-12-18"), requests } })
-    : route.fulfill({ status: 503 }));
+  await page.route("**/local-usage", route => {
+    if (route.request().method() === "DELETE") requests = [];
+    return requests ? route.fulfill({ json: { since: at("2026-12-18"), requests } }) :
+      route.fulfill({ status: 503 });
+  });
   if (seed) {
     await page.goto("/agents");
     await page.evaluate(raw => localStorage.setItem("offerbound.plan.v2", raw), JSON.stringify(seed));
   }
   await page.goto("/agents");
-  return page.getByRole("region", { name: "Agent Usage" });
+  return page.getByRole("region", { name: "AI usage" });
 }
 
 test("token totals follow each agent's cache accounting and never guess", () => {
@@ -72,7 +74,7 @@ test("estimates use the reported cost or an exact dated price row", () => {
   for (const rate of rates) expect(rate.source).toMatch(/^https:/);
 });
 
-test("the local server records every evaluation without its content", async ({ request }, info) => {
+test("the local server records every evaluation without its content", async ({ page, request }, info) => {
   const home = info.outputPath("home");
   const bin = join(home, ".local", "bin");
   await mkdir(bin, { recursive: true });
@@ -140,105 +142,131 @@ RESULT
   stop = await start();
   try {
     expect(await (await post("/local-usage", null)).json()).toEqual(first);
+    expect((await request.delete(origin + "/local-usage", {
+      headers: { "Content-Type": "application/json", origin: "http://example.com" },
+    })).status()).toBe(403);
+    await page.goto(origin + "/agents");
+    const usage = page.getByRole("region", { name: "AI usage" });
+    await expect(usage.getByText("2 of 3 AI calls have unknown costs.")).toBeVisible();
+    await expect(usage.getByRole("button", { name: /^Behavioral answer evaluation, Spend \$0.04/ })).toBeVisible();
+    await page.getByRole("button", { name: "Clear usage history" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Clear usage history" }).click();
+    await expect(usage.getByText("No usage history")).toBeVisible();
+    expect(await (await post("/local-usage", null)).json()).toEqual({ since: first.since, requests: [] });
+  } finally {
+    await stop();
+  }
+  stop = await start();
+  try {
+    expect(await (await post("/local-usage", null)).json()).toEqual({ since: first.since, requests: [] });
   } finally {
     await stop();
   }
 });
 
-test("usage stays compact, then explains partial totals by unit, date and group", async ({ page }, info) => {
+test("Settings ranks known workflow spend and opens the selected day", async ({ page }, info) => {
   const usage = await open(page, partial);
-  const summary = usage.locator(".usage-summary");
-  await expect(summary).toHaveText("10,000 tokens3 of 4 reported · 1 unpriced · 1 unreported");
-  const headings = await page.locator(".settings h2").allTextContents();
-  expect(headings.slice(0, 3)).toEqual(["AI agents", "Agent Usage", "Runbooks"]);
-  await expect(usage.getByText("Breakdown")).toBeHidden();
-  await expectControlEdge(usage.getByLabel("Date range"));
-  await expectControlEdge(usage.getByLabel("Usage unit"));
-  await page.evaluate(() => { document.documentElement.dataset.appearance = "light"; });
-  await usage.screenshot({ path: info.outputPath("collapsed.png") });
+  const range = usage.getByLabel("Date range");
+  await expect(range).toHaveValue("month");
+  await expectControlEdge(range);
+  await expectControlEdge(usage.getByLabel("Group usage by"));
+  await expect(usage.locator(".usage-summary")).toContainText("$0.22");
+  await expect(usage.locator(".usage-summary")).toContainText("10K");
+  await expect(usage.getByText("2 of 4 AI calls have unknown costs.")).toBeVisible();
+  const groups = usage.locator(".usage-rank-button");
+  await expect(groups).toHaveText(["Resume evaluation$0.2196.3%——", "Behavioral answer evaluation$0.013.7%——",
+    "System design evaluationUnknown———"]);
+  await groups.first().click();
+  await expect(usage.locator(".usage-rank-detail:visible")).toContainText("Input tokens1K");
+  await expect(usage.getByText("Peak: Dec 20, 2026 · $0.21")).toBeVisible();
 
-  // Keyboard only from here to the daily table.
-  await usage.getByLabel("Usage unit").focus();
-  await page.keyboard.press("Tab");
-  await expect(usage.getByText("Usage details")).toBeFocused();
+  const peak = usage.getByRole("button", { name: "Dec 20, 2026 · $0.21" });
+  await peak.focus();
+  await expect(usage.getByRole("tooltip")).toHaveText("Dec 20, 2026 · $0.21");
+  await page.keyboard.press("ArrowRight");
+  await expect(usage.getByRole("tooltip")).toHaveText("Dec 21, 2026 · $0.00");
   await page.keyboard.press("Enter");
-  const groups = usage.getByRole("list");
-  await expect(groups.getByRole("listitem")).toHaveText([
-    "Resume evaluation4,00040% · 1 of 1 included",
-    "System design evaluation4,00040% · 1 of 1 included · 1 unpriced",
-    "Behavioral answer evaluation2,00020% · 1 of 2 included · 1 unreported",
-  ]);
-  await page.keyboard.press("Tab");
-  await expect(usage.getByLabel("Group usage by")).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(usage.getByText("Daily values")).toBeFocused();
-  await page.keyboard.press("Space");
-  await page.keyboard.press("Tab");
-  await expect(usage.getByRole("region", { name: "Daily values" })).toBeFocused();
-  const rows = usage.getByRole("row");
-  await expect(rows).toHaveCount(15);
-  await expect(rows.nth(1)).toHaveText("Dec 1800/000");
-  await expect(rows.nth(13)).toHaveText("Dec 30Unknown0/101");
-  const table = usage.getByRole("region", { name: "Daily values" });
-  expect(await table.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
-  await usage.screenshot({ path: info.outputPath("expanded.png") });
+  await expect(usage.getByRole("row", { name: /Dec 21, 2026/ })).toBeFocused();
+  await expect(range).toHaveValue("month");
+  await expect(usage.getByRole("row")).toHaveCount(32);
+  await page.keyboard.press("Escape");
+  await expect(usage.getByRole("button", { name: "Dec 21, 2026 · $0.00" })).toBeFocused();
+  await usage.screenshot({ path: info.outputPath("daily.png") });
 
-  await usage.getByLabel("Usage unit").selectOption("Estimated USD");
-  await expect(summary).toContainText("$0.22 estimated USD2 of 4 priced · 1 unpriced · 1 unreported");
-  await expect(summary).toContainText(
-    "Mixes Claude Code’s own estimate (1) and OpenAI prices checked 2026-12-31 (1)");
-  await expect(summary).toContainText("Estimate only, separate from provider billing.");
-  await expect(rows.nth(12)).toHaveText("Dec 29Unknown0/110");
   await usage.getByLabel("Group usage by").selectOption("Model");
-  await expect(groups.getByRole("listitem")).toHaveText([
-    sonnet + "$0.2196% · 1 of 2 included · 1 unreported",
-    sol + "$0.014% · 1 of 1 included",
-    "gpt-6.2-astraUnknown0 of 1 included · 1 unpriced",
-  ]);
+  await expect(groups.first()).toContainText(sonnet);
   await usage.getByLabel("Group usage by").selectOption("Agent");
-  await expect(groups.getByRole("listitem").first()).toContainText("Claude Code$0.21");
-  expect(await table.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
-  await usage.screenshot({ path: info.outputPath("usd.png") });
-  // System fonts differ by platform, so the narrow table needs room for a wide one.
-  await page.addStyleTag({ content: ".usage-values { font-family: Verdana, 'DejaVu Sans', sans-serif; }" });
-  expect(await table.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
-  await usage.screenshot({ path: info.outputPath("wide-font.png") });
-
-  await usage.getByLabel("Date range").selectOption("Last 7 days");
-  await expect(summary).toContainText("$0.01 estimated USD1 of 3 priced");
-  await expect(rows).toHaveCount(8);
-  await usage.getByLabel("Date range").selectOption("Custom dates");
-  await usage.getByLabel("From").fill("2026-12-20");
-  await usage.getByLabel("Through").fill("2026-12-19");
+  await expect(groups.first()).toContainText("Claude Code");
+  await range.selectOption("Last 7 days");
+  await expect(usage.locator(".usage-summary")).toContainText("$0.01");
+  await range.selectOption("Custom dates");
+  await usage.getByLabel("From").fill("2026-12-30");
+  await usage.getByLabel("Through").fill("2026-12-29");
   await usage.getByRole("button", { name: "Apply" }).click();
-  await expect(rows).toHaveCount(8);
   expect(await usage.getByLabel("Through").evaluate((e: HTMLInputElement) => e.validationMessage))
     .toBe("Choose an end date on or after the start date.");
-  await usage.getByLabel("Through").fill("2026-12-20");
-  await usage.getByRole("button", { name: "Apply" }).click();
-  await expect(summary).toContainText("$0.21 estimated USD1 of 1 priced");
-  await expect(summary).toContainText("Uses Claude Code’s own estimate (1)");
-  await expect(rows).toHaveCount(2);
-  await usage.screenshot({ path: info.outputPath("custom.png") });
-  // Unknown is its own state, not a zero total.
-  await usage.getByLabel("From").fill("2026-12-30");
   await usage.getByLabel("Through").fill("2026-12-30");
   await usage.getByRole("button", { name: "Apply" }).click();
-  await expect(summary).toContainText("Cost estimate unknown0 of 1 priced · 1 unreported");
-
-  await usage.getByLabel("Date range").selectOption("November");
-  await expect(summary).toContainText("No evaluations in these dates");
-  await expect(summary).toContainText("Other agent requests, such as resume scans and rewrites, are not counted.");
-  await expect(usage.getByText("Usage details")).toBeHidden();
-  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await expect(usage.locator(".usage-summary")).toContainText("Unknown");
+  await range.selectOption("Last month");
+  await expect(usage.getByText("No usage in this date range")).toBeVisible();
 });
 
-test("an empty log explains itself and creates no resume library", async ({ page }, info) => {
+test("dense workflow ranks fit Settings in Light and Dark", async ({ page }, info) => {
+  const dense = Array.from({ length: 36 }, (_, index) => row(
+    `2026-12-${String(1 + index % 31).padStart(2, "0")}`,
+    ["resume", "behavioral", "design", "Résumé structure recognition", "Job-tailored résumés",
+      "Generative UI", "Bot questions", ""][index % 8],
+    "codex", sol, { input: 850_000, output: 68_100 }, index % 4 === 0 ? undefined : index * 638.25,
+  ));
+  const usage = await open(page, dense);
+  const viewport = page.viewportSize()!;
+  for (const width of info.project.name === "desktop" ? [viewport.width, 768] : [viewport.width]) {
+    await page.setViewportSize({ ...viewport, width });
+    for (const theme of ["light", "dark"]) {
+      await page.getByLabel("Appearance").selectOption(theme);
+      await expect(usage.locator(".usage-rank-button")).toHaveCount(8);
+      await expect(usage.getByRole("button", { name: /^Uncategorized,/ })).toBeVisible();
+      await expect(usage.getByText("9 of 36 AI calls have unknown costs.")).toBeVisible();
+      await usage.locator(".usage-rank-button").first().click();
+      await usage.locator(".usage-bars button").last().click();
+      const table = usage.getByRole("region", { name: "Daily values" });
+      expect(await table.evaluate(e => e.scrollWidth <= e.clientWidth)).toBe(true);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      await page.evaluate(() => window.scrollTo(0, 0));
+      await page.screenshot({ path: info.outputPath(`dense-${theme}-${width}.png`), fullPage: true });
+      await usage.locator(".usage-rank-button").first().click();
+    }
+  }
+});
+
+test("clear usage requires confirmation and survives reload", async ({ page }) => {
+  await page.goto("/applications");
+  await page.getByRole("navigation", { name: "Sections" }).getByRole("link", { name: "Settings" }).click();
+  await expect(page.getByRole("heading", { name: "AI usage" })).toBeVisible();
+  const usage = await open(page, partial);
+  const clear = page.getByRole("region", { name: "Usage history" }).getByRole("button", { name: "Clear usage history" });
+  await clear.click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+  await dialog.getByRole("button", { name: "Cancel" }).click();
+  await expect(clear).toBeFocused();
+  await expect(usage.getByText("2 of 4 AI calls have unknown costs.")).toBeVisible();
+  await page.reload();
+  await expect(usage.getByText("2 of 4 AI calls have unknown costs.")).toBeVisible();
+  await clear.click();
+  await dialog.getByRole("button", { name: "Clear usage history" }).click();
+  await expect(usage.getByText("No usage history")).toBeVisible();
+  await expect(page.getByText("Usage history cleared.")).toBeVisible();
+  await page.reload();
+  await expect(usage.getByText("No usage history")).toBeVisible();
+  await expect(clear).toBeDisabled();
+});
+
+test("an empty log explains itself and creates no resume library", async ({ page }) => {
   const usage = await open(page, []);
-  await expect(usage).toContainText("No evaluations recorded yet");
-  await expect(usage).toContainText("Other agent requests, such as resume scans and rewrites, are not counted.");
-  await expect(usage.getByText("Usage details")).toBeHidden();
-  await usage.screenshot({ path: info.outputPath("empty.png") });
+  await expect(usage).toContainText("No usage history");
+  await expect(usage.getByText("Daily spend")).toHaveCount(0);
   expect(await page.evaluate(() => indexedDB.databases())).toEqual([]);
 });
 
@@ -259,7 +287,7 @@ test("saved receipts cover activity before the log and stand in when it is unava
   const usage = await open(page, partial.slice(-1), plan);
   await usage.getByLabel("Date range").selectOption("Last 30 days");
   // The log began on December 18, so the later receipt is already covered.
-  await expect(usage).toContainText("2,150 tokens2 of 2 reported");
+  await expect(usage).toContainText("2.2K");
   await page.evaluate(async raw => {
     const db = await new Promise<IDBDatabase>((resolve, reject) => {
       const open = indexedDB.open("offerbound-resumes", 2);
@@ -278,7 +306,7 @@ test("saved receipts cover activity before the log and stand in when it is unava
   await page.route("**/local-usage", route => route.fulfill({ status: 503 }));
   await page.reload();
   await usage.getByLabel("Date range").selectOption("Last 30 days");
-  await expect(usage).toContainText("600 tokens4 of 4 reported");
+  await expect(usage).toContainText("600");
   await expect(usage).toContainText("Showing saved receipts only.");
   expect((await page.evaluate(() => indexedDB.databases()))[0].version).toBe(2);
 });

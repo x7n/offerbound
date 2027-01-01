@@ -1,8 +1,12 @@
-# Agent usage
+# AI usage
 
-**Settings > Agent Usage** shows how much the connected agents were used by
+**Settings > AI usage** shows how much the connected agents were used by
 three features: resume evaluation, behavioral answer evaluation and system
-design evaluation. It reports only what Offerbound recorded.
+design evaluation. It defaults to This month in the device’s time zone. Spend
+by workflow ranks known costs and can also group by agent or model. Open a row
+for input and output tokens, AI calls and incomplete cost calls. Run counts and
+cost per run display dashes because the existing records have no run IDs.
+Select a day in the Daily spend chart to open Daily values at that date.
 
 ## What is recorded
 
@@ -24,6 +28,12 @@ Evaluations made before the log existed are read from the receipts saved with
 them in this browser. Receipts dated after the log started are skipped, because
 the log already has those requests. If the log cannot be read, the page uses
 saved receipts alone and says so.
+
+Clear usage history in the separate Usage history section requires confirmation
+and an available local server. It deletes the ledger across all dates. The
+browser stores a cutoff so older evaluation receipts do not repopulate this
+report in that browser. The saved evaluations and receipts remain available
+in their original workflows.
 
 ## What each agent reports
 
@@ -52,10 +62,9 @@ this way.
   borrowed from a similar model.
 - Each logged request keeps the cost and price version from the day it ran.
 
-The page names the sources behind a total and how many requests used each one.
-Unpriced and unreported requests are left out of totals and counted beside
-them. A day with only such requests reads **Unknown**. A day with no requests
-reads zero.
+Estimated spend adds known costs and shows a separate count of AI calls with
+unknown costs. A day with calls and no known cost reads **Unknown**. A day
+with no calls reads zero.
 
 ### Add a price row
 
@@ -71,13 +80,20 @@ reads zero.
 
 Map its request kind in `featureOf` in [local/usage.ts](../local/usage.ts) and
 add its label in [usage.ts](../usage.ts). The view needs no other change.
-Update the note under the daily values and this page as well.
+Update this page as well.
 
 ## Verification and limits
 
 [Tests](../tests/usage.spec.ts) run the local server with substitute command-line
-programs and check the page on desktop and at 320px with synthetic usage. No
-live agent requests were made for this feature.
+programs and check ranking, chart navigation, both themes, dense fixtures,
+and clearing and reloading history. Visual checks cover 320px, 768px, and
+1280px. Verification uses synthetic agent responses and usage. The full No
+Mistakes run is deferred to the coordinator’s combined-main check after the
+batch merges.
+
+The approved dashboard revision of [issue #114](https://github.com/x7n/offerbound/issues/114)
+uses the existing records. Expanded workflow coverage, retry and run attribution,
+and metering write-failure reporting are follow-up scope.
 
 - Totals depend on what each agent reports. Offerbound cannot check them
   against provider records.
