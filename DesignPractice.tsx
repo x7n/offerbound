@@ -515,7 +515,7 @@ export function DesignPractice({
     running && running.mode !== "Check" ? cards : (full?.cards ?? []);
   const prompt = <PracticePrompt question={q} busy={!!running} unsaved={unsaved} close={close}>{tabs(!!running)}</PracticePrompt>;
   const cancelRequest = running && <button onClick={() => control.current?.abort()}>Cancel request</button>;
-  if (history) return <section className={"design " + styles.workspace}>
+  if (history) return <section className={"studio design " + styles.workspace}>
     {prompt}
     {history(!!running)}
     {!s.evaluated && <>

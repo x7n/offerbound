@@ -125,10 +125,10 @@ test("applications keep exact parallel interviews, other companies and practice 
     expect(new Set(starts).size).toBe(1);
   }
   for (const [label, color, background] of [
-    ["Interviewing", "rgb(24, 89, 150)", "rgb(230, 241, 253)"],
-    ["Next · Scheduled", "rgb(24, 89, 150)", "rgb(230, 241, 253)"],
-    ["Applied", "rgb(146, 86, 0)", "rgb(255, 240, 201)"],
-    ["Closed", "rgb(131, 75, 91)", "rgb(246, 232, 235)"],
+    ["Interviewing", "rgb(49, 93, 160)", "rgb(233, 239, 250)"],
+    ["Next · Scheduled", "rgb(49, 93, 160)", "rgb(233, 239, 250)"],
+    ["Applied", "rgb(135, 84, 0)", "rgb(251, 240, 219)"],
+    ["Closed", "rgb(125, 70, 87)", "rgb(246, 234, 238)"],
   ]) {
     const state = rows.getByText(label, { exact: true });
     await expect(state).toHaveCSS("color", color);
@@ -170,7 +170,7 @@ test("applications keep exact parallel interviews, other companies and practice 
   const selected = page.locator("article [aria-current]");
   await expect(selected).toContainText("10:00 · Behavioral");
   await expect(page.getByRole("article")).toHaveCount(1);
-  await page.locator("header").getByText("Applications").click();
+  await page.getByRole("navigation", { name: "Sections" }).getByText("Applications").click();
   await filter.selectOption("Closed");
   await expect(filter).toHaveValue("Closed");
   await page.goBack();
@@ -187,7 +187,7 @@ test("applications keep exact parallel interviews, other companies and practice 
   await expect(history).toBeInViewport();
   await expect(history).toContainText("10:00 · Payments");
   await expect(history).toContainText("Behavioral · Scheduled · Interviewing");
-  await expect(history.getByText("Interviewing", { exact: true })).toHaveCSS("color", "rgb(24, 89, 150)");
+  await expect(history.getByText("Interviewing", { exact: true })).toHaveCSS("color", "rgb(49, 93, 160)");
   await history.locator("summary").click();
   await expect(history).toContainText("Team example");
   await page.goBack();
@@ -255,7 +255,7 @@ test("applications keep exact parallel interviews, other companies and practice 
   expect(stored.companies[1].applications[0].schedule[0].name).toBe("Intro");
 });
 
-test("offers use success colors only in Light and keep the original Dark chip", async ({ page }) => {
+test("offers use success colors in Light and Dark", async ({ page }) => {
   const role = { id: id(), title: "Platform", level: "", location: "" };
   const company = {
     id: id(),
@@ -274,8 +274,8 @@ test("offers use success colors only in Light and keep the original Dark chip", 
     [key, JSON.stringify({ companies: [company], selected: company.id, attempts: [] })],
   );
   for (const [theme, color, background] of [
-    ["light", "rgb(22, 97, 65)", "rgb(227, 242, 233)"],
-    ["dark", "rgb(210, 183, 250)", "rgb(53, 39, 69)"],
+    ["light", "rgb(54, 112, 57)", "rgb(233, 243, 232)"],
+    ["dark", "rgb(165, 218, 140)", "rgb(43, 58, 42)"],
   ]) {
     await page.getByLabel("Appearance").selectOption(theme);
     await page.goto("/applications");
@@ -285,10 +285,10 @@ test("offers use success colors only in Light and keep the original Dark chip", 
     await page.getByRole("link", { name: "Details", exact: true }).click();
     const record = page.getByRole("article");
     await expect(record.getByText("Offer", { exact: true })).toHaveCSS(
-      "color", theme === "light" ? color : "rgb(242, 237, 244)",
+      "color", color,
     );
     await expect(record.getByText("Scheduled", { exact: true })).toHaveCSS(
-      "color", theme === "light" ? "rgb(24, 89, 150)" : "rgb(183, 174, 187)",
+      "color", theme === "light" ? "rgb(49, 93, 160)" : "rgb(158, 191, 255)",
     );
     await page.getByRole("link", { name: "Settings" }).click();
   }

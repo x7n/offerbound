@@ -777,13 +777,14 @@ export function Applications(ctx: Context) {
       <section className="panel">
         {focused ? (
           <>
-            <Link href={setupUrl(company, focusedRole, setupOrigin(company, query), "Applications")}>
-              All company applications
-            </Link>
-            {" · "}
-            <Link href={"/applications" + filterHash(filter)}>
-              Back to applications
-            </Link>
+            <div className="actions">
+              <Link href={setupUrl(company, focusedRole, setupOrigin(company, query), "Applications")}>
+                All company applications
+              </Link>
+              <Link href={"/applications" + filterHash(filter)}>
+                Back to applications
+              </Link>
+            </div>
             {!records?.length ? (
               <p>Application unavailable.</p>
             ) : (

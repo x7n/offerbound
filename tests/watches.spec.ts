@@ -720,7 +720,6 @@ test("loopback watch runs with browser closed, survives restart and saves into t
     );
     await expect(next.getByText(/The watch changed/)).toHaveCount(0);
     await expect(failure).toBeVisible();
-    await next.getByRole("button", { name: "Targets menu" }).click();
     await next.getByRole("link", { name: "All openings" }).click();
     await expect(next).toHaveURL(origin + "/openings");
     await expect(failure).toBeVisible();
@@ -1067,7 +1066,6 @@ test("Watched matches stay off Today and appear once in Openings", async ({ page
   await page.reload();
   await expect(page.getByText("You’re caught up")).toBeVisible();
   await expect(page.getByText(match.title)).toHaveCount(0);
-  await page.getByRole("button", { name: "Targets menu" }).click();
   await page.getByRole("link", { name: "Openings", exact: true }).click();
   const card = page.locator(".watch-report article");
   await expect(card).toHaveCount(1);

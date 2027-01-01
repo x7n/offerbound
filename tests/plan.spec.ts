@@ -255,8 +255,8 @@ test("independent coverage starts with a saved response, not browsing", async ({
     page.getByText("Independent practice · 1 of 3 areas attempted"),
   ).toBeVisible();
   await expect(page.getByText("To do")).toHaveCount(2);
-  await expect(page.getByText("To do").first()).toHaveCSS("color", "rgb(146, 86, 0)");
-  await expect(page.getByText("Attempted", { exact: true })).toHaveCSS("color", "rgb(24, 89, 150)");
+  await expect(page.getByText("To do").first()).toHaveCSS("color", "rgb(135, 84, 0)");
+  await expect(page.getByText("Attempted", { exact: true })).toHaveCSS("color", "rgb(49, 93, 160)");
   await page.locator("summary").press("Enter");
   await expect(page.getByText("Check in-flight orders.")).toBeVisible();
 });

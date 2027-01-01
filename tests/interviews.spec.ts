@@ -834,7 +834,7 @@ test("a relinked interview keeps its own identity beside its namesake", async ({
   await view("Today");
   await expect(page.locator(".hero h2")).toHaveText("Coding");
   await expect(page.locator(".hero")).toContainText("Core · Interview 1");
-  await page.locator("header").getByText("Applications").click();
+  await page.getByRole("navigation", { name: "Sections" }).getByText("Applications").click();
   await page.getByRole("link", { name: /2035-10-10/ }).click();
   const expected = page.getByRole("article").filter({
     has: page.getByRole("link", { name: "Browse questions" }),
@@ -1330,7 +1330,8 @@ for (const appearance of ["light", "dark"]) {
     await stream.evaluate((send, stages) => send(0, { type: "process", draft: { stages } }), stages);
     await expect(names).toHaveCount(7);
     await expect(form).toContainText("2 stages · 7 rounds ready");
-    expect(await page.evaluate(() => window.scrollY)).toBe(paused);
+    // The tail of the interrupted smooth scroll can still settle by one pixel.
+    expect(Math.abs(await page.evaluate(() => window.scrollY) - paused)).toBeLessThanOrEqual(1);
     await expect(form.locator(".scan-active")).toHaveAttribute("aria-label", "Stage 2");
     await page.emulateMedia({ reducedMotion: "reduce" });
     await expect(form.locator(".scan-active")).toHaveCSS("animation-name", "none");

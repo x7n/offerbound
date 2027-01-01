@@ -1,24 +1,15 @@
 .workspace {
-  --line: light-dark(#ded3c6, #3a323f);
-  --panel-radius: 6px;
-  --control-radius: 5px;
   overflow-wrap: anywhere;
 }
-.workspace :global(.panel) {
-  padding: 22px 26px;
-}
 .workspace h1 {
-  font-size: clamp(32px, 4vw, 44px);
   margin: 0;
 }
 .workspace h2 {
   margin: 0;
-  font-size: 26px;
 }
 .workspace small {
   display: block;
   margin-top: 3px;
-  font-size: 15px;
 }
 .title,
 .row,
@@ -34,12 +25,12 @@
   justify-content: space-between;
 }
 .title {
-  margin: 12px 0;
+  margin: 4px 0 10px;
 }
 .row {
   border-top: 1px solid var(--line);
-  margin-top: 14px;
-  padding-top: 14px;
+  margin-top: 10px;
+  padding-top: 10px;
 }
 .row > div:first-child,
 .hero > div {
@@ -47,18 +38,25 @@
   min-width: 0;
 }
 .row a {
-  font-size: 18px;
+  font-size: var(--compact);
+  line-height: 1.1875rem;
+  min-height: 24px;
 }
 .tabs {
   gap: 0 24px;
   border-bottom: 1px solid var(--line);
   margin-bottom: 20px;
 }
+.tabs + :global(.panel),
+.tabs + * > :global(.panel):first-child {
+  border-top: 0;
+  padding-top: 0;
+}
 .tabs a {
   color: var(--muted);
   border-radius: 0;
-  border-bottom: 3px solid transparent;
-  padding: 12px 0 10px;
+  border-bottom: 2px solid transparent;
+  padding: 8px 0 7px;
 }
 .tabs a[aria-current] {
   color: var(--accent);
@@ -68,55 +66,60 @@
 .columns {
   display: grid;
   grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
-  gap: 20px;
+  gap: 0 36px;
   margin: 20px 0;
 }
 .workspace .hero {
-  border-top: 3px solid var(--accent);
-  padding: 26px 30px;
-  gap: 24px;
+  background: var(--accent-bg);
+  border: 1px solid var(--accent-edge);
+  border-width: 1px 0;
+  box-shadow: inset 3px 0 var(--accent);
+  padding: 14px 18px 14px 21px;
+  gap: 20px;
 }
 .hero time {
   text-align: center;
-  text-transform: uppercase;
-  padding-right: 22px;
-  border-right: 1px solid var(--line);
-  color: var(--accent);
+  font-size: var(--meta);
+  line-height: 1.0625rem;
+  padding-right: 20px;
+  border-right: 1px solid var(--accent-edge);
+  color: var(--muted);
 }
 .hero b {
   display: block;
-  font:
-    600 40px/1.1 "Source Serif 4",
-    serif;
+  color: var(--ink);
+  font-size: 1.375rem;
+  line-height: 1.625rem;
+  font-weight: 640;
 }
 .hero h2 {
-  font-size: clamp(26px, 3vw, 37px);
-  margin: 5px 0;
+  font-size: .9375rem;
+  line-height: 1.375rem;
+  margin: 1px 0;
 }
 .hero p {
-  margin: 4px 0;
+  font-size: var(--compact);
+  margin: 2px 0;
 }
 .outline {
   border: 1px solid var(--control-edge);
-  border-radius: 5px;
-  padding: 8px 14px;
+  border-radius: var(--control-radius);
+  min-height: 35px;
+  font-size: var(--compact);
+  padding: 6px 14px;
 }
 .note {
-  border-left: 3px solid var(--accent);
+  border-left: 2px solid var(--accent-edge);
   padding-left: 14px;
 }
-@media (max-width: 910px) {
+@container (max-width: 700px) {
   .columns {
     grid-template-columns: minmax(0, 1fr);
   }
 }
-@media (max-width: 650px) {
-  .workspace :global(.panel) {
-    padding: 16px;
-  }
+@container (max-width: 600px) {
   .tabs {
     gap: 0 16px;
-    font-size: 15px;
   }
   .workspace .hero {
     gap: 14px;
@@ -128,11 +131,6 @@
     padding-right: 12px;
   }
 }
-.workspace :is(h1, h2, h3) {
-  font-family: "Source Serif 4", Georgia, serif;
-  font-weight: 600;
-  letter-spacing: -0.035em;
-}
 .workspace :global(.actions) {
   gap: 8px 14px;
 }
@@ -141,12 +139,13 @@
 }
 .title [data-outcome],
 .row [data-outcome] {
-  background: var(--progress-bg);
-  color: var(--progress);
-  border-radius: 4px;
-  padding: 2px 9px;
-  font-size: 14px;
-  font-weight: 650;
+  background: var(--state-bg, var(--progress-bg));
+  color: var(--state-ink, var(--progress));
+  border-radius: var(--control-radius);
+  padding: 2px 8px;
+  font-size: var(--meta);
+  line-height: 1.0625rem;
+  font-weight: 560;
 }
 .workspace :global(.bank-filters) details {
   grid-column: 1/-1;
@@ -162,12 +161,11 @@
   cursor: pointer;
 }
 
-@media (max-width: 650px) {
+@container (max-width: 600px) {
   .title > :global(.actions):last-child {
     gap: 6px;
   }
   .title > :global(.actions):last-child > :is(button, a) {
-    padding: 6px 8px;
-    font-size: 14px;
+    padding: 6px 10px;
   }
 }

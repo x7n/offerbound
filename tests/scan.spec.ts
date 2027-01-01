@@ -877,6 +877,10 @@ for (const finish of ["complete", "edit", "cancel", "fail"]) {
       await expect(
         page.locator("[data-section=experience].running"),
       ).toBeVisible();
+      expect(await viewport.evaluate((el) => ({
+        sideways: el.scrollWidth > el.clientWidth,
+        clipped: el.querySelector("[data-section=experience]")!.getBoundingClientRect().left < el.getBoundingClientRect().left,
+      }))).toEqual({ sideways: false, clipped: false });
       expect(await stream.evaluate((s) => s.calls.length)).toBe(1);
       expect(await page.evaluate(() => scrollY)).toBe(y);
       await emit(rest);
@@ -5031,8 +5035,8 @@ test("ordered scan buffers later sections and verifies local assignments before 
   expect(await beam.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe("beam");
   const gradient = await beam.evaluate(el => getComputedStyle(el, "::before").backgroundImage);
   const stops = appearance === "light"
-    ? ["rgb(160, 68, 47)", "rgb(213, 150, 82)", "rgb(186, 102, 56)"]
-    : ["rgb(144, 101, 247)", "rgb(67, 202, 250)", "rgb(209, 136, 255)"];
+    ? ["rgb(22, 106, 98)", "rgb(77, 159, 208)", "rgb(47, 143, 131)"]
+    : ["rgb(118, 211, 195)", "rgb(158, 191, 255)", "rgb(161, 227, 219)"];
   for (const stop of stops) expect(gradient).toContain(stop);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect.poll(() => beam.evaluate(el => getComputedStyle(el, "::before").animationName)).toBe("none");

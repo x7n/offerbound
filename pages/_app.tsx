@@ -6,7 +6,10 @@ import Head from "next/head";
 import Link from "next/link";
 import { useRouter, type NextRouter } from "next/router";
 import { RouterContext } from "next/dist/shared/lib/router-context.shared-runtime";
-import { ChevronDown, CircleCheck, Settings } from "lucide-react";
+import {
+  BriefcaseBusiness, CalendarDays, ChevronDown, CircleCheck, CornerDownRight, FileText, MessagesSquare,
+  PanelLeft, Settings, Target,
+} from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentStatus, useAgent } from "../AgentControls";
 import { usePlan } from "../plan";
@@ -23,6 +26,14 @@ const sections = {
   "/practice": "Question Bank",
   "/agents": "Settings",
 };
+const icons = {
+  "/": CalendarDays,
+  "/targets": Target,
+  "/applications": BriefcaseBusiness,
+  "/experience": FileText,
+  "/practice": MessagesSquare,
+  "/agents": Settings,
+};
 
 // Search, filters and pages update the bank in place. Keeping one key for them
 // preserves typing and focus. Opening an answer still starts a fresh view.
@@ -37,6 +48,9 @@ export default function App({ Component, pageProps }: AppProps) {
   const workspace = usePlan();
   const agent = useAgent(workspace);
   const { setMessage } = agent;
+  const [sidebar, setSidebar] = useState(true);
+  const [openings, setOpenings] = useState(true);
+  const openingsToggle = useRef<HTMLButtonElement>(null);
   const [filters, setFilters] = useState(initialFilters);
   const [saveError, setSaveError] = useState("");
   const [status, setStatus] = useState<{
@@ -116,42 +130,47 @@ export default function App({ Component, pageProps }: AppProps) {
         Skip to content
       </a>
       <header>
-        <div className="bar">
-          <Link href="/" className="brand">
-            <span aria-hidden="true" />
-            Offerbound
-          </Link>
-          <nav aria-label="Sections">
-            {Object.entries(sections).map(([path, label]) => {
-              const link = (
-                <Link key={path} href={path} aria-current={active === label ? "page" : undefined}>
-                  {path === "/agents" && <Settings aria-hidden="true" />}
-                  {label}
-                </Link>
-              );
-              if (path !== "/targets") return link;
-              return (
-                <div className="target-nav" key={path}>
-                  {link}
-                  <div onBlur={event => {
-                    if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget))
-                      event.currentTarget.querySelector<HTMLElement>(":popover-open")?.hidePopover();
-                  }}>
-                    <button type="button" aria-label="Targets menu" popoverTarget="target-menu">
-                      <ChevronDown aria-hidden="true" />
-                    </button>
-                    <div popover="auto" id="target-menu" key={router.asPath}>
-                      <Link href="/openings" onClick={event => event.currentTarget.parentElement?.hidePopover()}>
-                        {router.query.company ? "All openings" : "Openings"}
-                      </Link>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </nav>
-        </div>
+        <button
+          type="button"
+          className="sidebar-toggle"
+          aria-controls="sidebar"
+          aria-expanded={sidebar}
+          aria-label={sidebar ? "Hide sidebar" : "Show sidebar"}
+          title={sidebar ? "Hide sidebar" : "Show sidebar"}
+          onClick={() => setSidebar(!sidebar)}
+        >
+          <PanelLeft aria-hidden="true" />
+        </button>
       </header>
+      <nav id="sidebar" aria-label="Sections" hidden={!sidebar}>
+        {Object.entries(sections).map(([path, label]) => {
+          const Icon = icons[path as keyof typeof icons];
+          const link = (
+            <Link key={path} href={path} aria-current={active === label ? "page" : undefined}>
+              <Icon aria-hidden="true" />
+              {label}
+            </Link>
+          );
+          if (path !== "/targets") return link;
+          return (
+            <div className="target-nav" key={path} onKeyDown={event => {
+              if (event.key !== "Escape" || !openings) return;
+              setOpenings(false);
+              openingsToggle.current?.focus();
+            }}>
+              {link}
+              <button ref={openingsToggle} type="button" aria-label="Targets menu"
+                aria-controls="target-menu" aria-expanded={openings} onClick={() => setOpenings(!openings)}>
+                <ChevronDown aria-hidden="true" />
+              </button>
+              <Link id="target-menu" href="/openings" hidden={!openings}>
+                <CornerDownRight aria-hidden="true" />
+                {router.query.company ? "All openings" : "Openings"}
+              </Link>
+            </div>
+          );
+        })}
+      </nav>
       <main id="main" tabIndex={-1}>
         <div role="status" aria-live="polite">
           {status && (

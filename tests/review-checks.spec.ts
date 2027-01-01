@@ -494,7 +494,8 @@ test("upload, follow one real item, pause, complete, save, reopen, edit", async 
         Math.abs(scrollY - Math.min(
           document.documentElement.scrollHeight - innerHeight,
           scrollY + e.getBoundingClientRect().top + e.clientHeight / 2 -
-            (innerHeight + document.querySelector(".check-bar")!.clientHeight) / 2,
+            (innerHeight + document.querySelector(".check-bar")!.clientHeight +
+              Math.max(0, document.querySelector("header")!.getBoundingClientRect().bottom)) / 2,
         )),
       ),
     )

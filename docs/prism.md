@@ -1,53 +1,67 @@
-# Prism theme contract
+# Classic theme contract
 
-Use the shared properties in [styles.css](../styles.css) for all
-destinations and their detail views. The [appearance preference](../README.md#settings)
-controls `color-scheme` on the root. Use
-`light-dark()` at the token definition so a saved preference wins over the
-device setting, including inside forms and Resume Studio.
+Offerbound uses one Classic desktop shell in Light and Dark. All pages share
+the tokens in [styles.css](../styles.css). The
+[appearance preference](../README.md#settings) controls `color-scheme` on the
+root. Use `light-dark()` at the token definition so a saved preference wins
+over the device setting, including inside forms and Resume Studio. System
+resolves to one of the same two palettes.
 
-In Light, use Review Journal linen surfaces, blue-gray text and clay
-accents on every page, including Settings. Dark retains the original Prism
-colors.
+## Shell
 
-In System Design, apply Prism to the surrounding workspace. The
-[Excalidraw canvas and controls](../Drawing.tsx) use the editor's own
-Light and Dark themes. Select them with `useEffectiveAppearance` from
-[LocalDate.tsx](../LocalDate.tsx), which resolves System from the device
-and falls back to Light without a valid preference.
+- [_app.tsx](../pages/_app.tsx) owns the toolbar, sidebar and section order.
+  The toolbar is 49 px with its divider and holds only the sidebar control.
+  It shows no mark or wordmark. The favicon keeps the Prism mark.
+- The document scrolls. The toolbar and sidebar stay in place with
+  `position: sticky`. Offset any other sticky element by `--toolbar-height`,
+  which is zero on phones where nothing stays in place.
+- `main` is a size container. Respond to its width with `@container` so a page
+  adapts when the sidebar hides. CSS modules use unnamed queries.
+- At 550 px and below, the toolbar is 46 px high and scrolls with the page.
+  The sidebar becomes a two-column grid above the page.
+- The sidebar and Openings start open on each load. Neither state is saved.
 
 ## Surfaces and actions
 
-- Use `--canvas` for the workspace and inset records, `--panel` for raised
-  content, and `--line` for dividers. Use `--ink` for content and `--muted`
-  for secondary text and default input boundaries. Use `--control-edge`
-  for the resume paste field, editable interview process fields and
-  enabled Settings selects.
-- Use `--accent` for links, keyboard focus and primary fills. Pair it with
-  `--on-accent` on solid buttons. Underline the current section in the top
-  bar with `currentColor` on a transparent background.
-  Keep section order and route matching in [the app header](../pages/_app.tsx).
-- In Light, use `--accent` for filled goal meters and `--progress` for
-  Interviewing, Scheduled, Rescheduled and Attempted. Use `--caution` for
-  Applied and To do, `--closed` for Closed and Cancelled, and `--success` for
-  Offer, Accepted and Completed.
-- Pair status text with the corresponding `-bg` token on tinted surfaces.
-  Always name the state in text. A saved watch without confirmation must
-  not read as active.
-- Use `--compact` for secondary rows and labels, `--control-padding` and
-  `--control-radius` for actions, and `--panel-radius` for sections.
-  In Applications keep headers and cells on the same column grid. When
-  rows stack, keep both status labels visible.
+- Use `--canvas` for the page, `--inset` for quoted or nested records and
+  `--raised` for dialogs and menus. Separate sections with a single `--line`
+  divider. Avoid boxes around page sections.
+- Use `--ink` for content, `--muted` for secondary text and `--control-edge`
+  for field and button outlines.
+- Use `--accent` with `--on-accent` for links and the main action. Use
+  `--selected` with `--on-selected` for the current item and `--hover` for a
+  pointer. Hover never looks like selection, except on action buttons inside a
+  hovered Targets row, which use `--selected` to stand out from the row. Use
+  `--focus` for keyboard focus.
+- Use `--accent-bg` and `--accent-edge` for the featured row.
+- Status colors stay independent of the accent. Use `--progress` for
+  Interviewing, Scheduled, Rescheduled and Attempted, `--caution` for Applied
+  and To do, `--closed` for Closed and Cancelled, and `--success` for Offer,
+  Accepted, Completed and saved answers. Pair each with its `-bg` token on a
+  tinted label and always name the state in text. A saved watch without
+  confirmation must not read as active.
+
+## Type
+
+Use the macOS system font. Page titles are 24/34 px, section titles 16/23 px,
+featured tasks 15/22 px, body text 14 px, controls and list titles 13 px, and
+list details 12/17 px (`--meta`). Practice prompts and answer fields stay
+larger for long reading and writing. Sizes use `rem` so browser text settings
+still apply.
 
 ## Motion and emphasis
 
-Use the system sans-serif font for reading and controls. Keep the original
-Prism mark and confine the Orbit mesh to the Today hero. Use
-a linen background and copper mesh in Light and the original dark background
-and mesh in Dark. Use Georgia for agenda headings and retain
-the italic Georgia accent on practice recommendations in both themes.
+Keep the original Prism Orbit mesh and its Pause/Play control in the featured
+row on Today, and nowhere else. It uses blue, violet and plum in Light and
+cyan, lavender and pink in Dark.
 
 In [Resume Studio](../resume/studio.css), give the moving border to the
-active work section. Keep progress text available with reduced motion and avoid
-duplicating the beam on a surrounding summary. Keep work sections as wide
-as the workspace allows.
+active work section. It runs in the page gutter (`--bleed`) so text does not
+move when work starts. Keep progress text available with reduced motion and
+avoid duplicating the beam on a surrounding summary.
+
+The [Excalidraw canvas and controls](../Drawing.tsx) use the editor's own
+Light and Dark themes. Select them with `useEffectiveAppearance` from
+[LocalDate.tsx](../LocalDate.tsx).
+
+See the [coverage matrix](appearance-coverage.md) for every checked page.
