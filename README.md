@@ -3,6 +3,10 @@
 Practice for a company before it has an opening. This first personal-use
 slice runs locally with Next.js and TypeScript.
 
+Offerbound application source is licensed under [Apache-2.0](LICENSE).
+See the [license scope and third-party terms](docs/licensing.md) for separate
+assets, catalog content and user data.
+
 ## Run locally
 
 Use Node.js 24 and npm. Run `npm ci`, then `npm run dev` and open
