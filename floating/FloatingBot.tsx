@@ -242,7 +242,7 @@ export function FloatingBot({ context, pageKey, model }: {
       <Prism />
       {unread && <span className={styles.unread} aria-hidden="true" />}
     </button>
-    <span role="status" className={styles.announcement}>{unread ? "Floating Bot has an unread reply." : ""}</span>
+    <span aria-live="polite" className={styles.announcement}>{unread ? "Floating Bot has an unread reply." : ""}</span>
     <section id="floating-chat" className={styles.panel} role="dialog" aria-labelledby="floating-title"
       ref={panel} hidden={!open}>
       <div className={styles.header}>
