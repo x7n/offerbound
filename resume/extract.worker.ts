@@ -49,7 +49,7 @@ self.onmessage = async ({
 }: MessageEvent<File | "profile" | "experience">) => {
   try {
     if (data === "profile") {
-      const segment = segmentExperience(text);
+      const segment = segmentExperience(text, "", true);
       return self.postMessage({
         template: readTemplate(text, segment),
         hasWork: !!(segment.blocks.length || segment.tables.length || segment.assignments.length),

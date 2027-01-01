@@ -27,7 +27,10 @@ const han = /\p{Script=Han}|[，。；：、！？）]/u;
 // checks. Untouched text exports as one passage. Edited line breaks stay.
 export function storyText({ wording, excerpt }: Pick<Story, "wording" | "excerpt">) {
   if (!wording?.includes("\n") || excerpt?.replace(bullet, "").trim() !== wording) return wording;
-  return wording.split(/\s*\n\s*/).reduce((text, line) =>
+  return joinLines(wording);
+}
+export function joinLines(value: string) {
+  return value.split(/\s*\n\s*/).reduce((text, line) =>
     text + (/[\p{L}\p{N}]-$/u.test(text) && /^[\p{L}\p{N}]/u.test(line) || han.test(text.at(-1) ?? "") && han.test(line[0] ?? "") ? "" : " ") + line);
 }
 

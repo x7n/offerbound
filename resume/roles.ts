@@ -21,6 +21,11 @@ const period = new RegExp(
   String.raw`(?<![a-z0-9])(${endpoint})\s*(?:[-–\u2014~～]{1,2}|to|至|到)\s*(${ongoing.join("|")}|${endpoint})(?![a-z0-9])`,
   "i",
 );
+// Brackets that hold only the dates go with them and separate two fields.
+const bracketedPeriod = new RegExp(String.raw`[（(【[]\s*${period.source}\s*[)）】\]]`, "i");
+function withoutPeriod(line: string) {
+  return bracketedPeriod.test(line) ? line.replace(bracketedPeriod, "\t") : line.replace(period, "");
+}
 const phoneCandidate = /\+?\d(?:[ ().+-]*\d){9,}/g;
 export function phoneText(line: string) {
   return line.replace(phoneCandidate, (candidate) =>
@@ -206,7 +211,7 @@ export function hasRole(s: string) {
   return (
     s.length < 240 &&
     !bullet.test(s) &&
-    headingParts(s.replace(period, "")).map(titleValue).some((v) => title.test(v) && isName(v))
+    headingParts(withoutPeriod(s)).map(titleValue).some((v) => title.test(v) && isName(v))
   );
 }
 const singleDate = new RegExp(`^${endpoint}$`, "i");
@@ -227,7 +232,7 @@ function metadata(s: string) {
 }
 export function metadataOnly(line: string) {
   const value = clean(line).replace(bullet, "").trim();
-  return parts(value.replace(period, "")).every(
+  return parts(withoutPeriod(value)).every(
     (part) =>
       singleDate.test(part) ||
       (metadataLabel.test(part) && titleValue(part) === part) ||
@@ -242,8 +247,8 @@ function employerCandidate(value: string) {
 // Dates that come first describe the row above instead.
 function datedEmployer(line: string) {
   const value = clean(line);
-  if (bullet.test(line) || knownHeading(line) || value.search(period) < 1) return;
-  const names = parts(value.replace(period, "")).map(part => part.replace(/[,，]$/, "").trim())
+  if (bullet.test(line) || knownHeading(line) || value.replace(/^[（(【[]\s*/, "").search(period) < 1) return;
+  const names = parts(withoutPeriod(value)).map(part => part.replace(/[,，]$/, "").trim())
     .filter(part => part && !metadataOnly(part));
   if (names.length === 1 && employerCandidate(names[0]) && !hasRole(line)) return names[0];
 }
@@ -253,14 +258,27 @@ function teamName(part: string) {
   return zh.isTeam(part) || (/^\p{Lu}[\p{L}0-9 &/-]{0,55} Team$/u.test(part) && !isAction(part));
 }
 
-export function titleIndex(lines: string[], start: number) {
+function datesRow(line = "") {
+  return period.test(line) && !bullet.test(line) && metadataOnly(line) && !hasRole(line);
+}
+
+// The title row of a heading that opens with a company, or with dates above it.
+export function titleIndex(lines: string[], start: number): number | undefined {
   const line = lines[start] ?? "";
+  if (datesRow(line)) {
+    const below = lines[start + 1] ?? "";
+    if (/^\s*#/.test(below) || metadataRow(below) || describe(lines, start + 1).dates) return;
+    return titleIndex(lines, start + 1) ?? (hasRole(below) ? start + 1 : undefined);
+  }
   const depth = line.trim().match(/^#{1,6}(?=\s)/)?.[0].length;
   let index = start + 1;
   if (depth) while (lines[index]?.trim() === "") index++;
+  // Dates between the company and the title, unless the title has its own.
+  const between = datesRow(lines[index]);
+  if (between) index++;
   const next = lines[index] ?? "";
   const child = next.trim().match(/^#{1,6}(?=\s)/)?.[0].length;
-  if (index > start + 1 && !child) return;
+  if (index > start + (between ? 2 : 1) && !child) return;
   // Only bridge a team heading inside a strictly nested company > team > title.
   if (depth && depth > 1 && child && child > depth && teamName(clean(next)) &&
       employerCandidate(clean(line)) && !hasRole(line) && !knownHeading(line) &&
@@ -268,10 +286,11 @@ export function titleIndex(lines: string[], start: number) {
   if (
     depth !== 1 && !knownHeading(line) && !knownHeading(next) &&
     (!child || (depth !== undefined && child > depth)) &&
-    (datedEmployer(line) ? !period.test(next) :
+    (!between || !period.test(next) && !datesRow(lines[index + 1])) &&
+    (datedEmployer(line) ? !between && !period.test(next) :
       employerCandidate(clean(line)) && !hasRole(line) && !metadata(line)) &&
     hasRole(next) &&
-    parts(next.replace(period, "")).every(
+    parts(withoutPeriod(next)).every(
       (part) => title.test(titleValue(part)) || metadataOnly(part) || teamName(part),
     )
   ) return index;
@@ -331,7 +350,7 @@ function fieldHeading(value: string) {
 function wraps(passage: string, line: string) {
   const alone = metadataOnly(line), dated = period.test(line);
   if (!line.trim() || bullet.test(line) || ((dated || /[|｜]/.test(line)) &&
-      (alone ? passage.includes("\n") : !narrative(line.replace(period, ""))))) return false;
+      (alone ? passage.includes("\n") : !narrative(withoutPeriod(line))))) return false;
   if (sectionBoundary(line)) return zh.openPhrase(passage) && !/^\s*#/.test(line);
   if (zh.openPhrase(passage) || /[、，,]\s*$/.test(passage)) return true;
   const depth = line.search(/\S/) - passage.search(/\S/);
@@ -343,6 +362,7 @@ function wraps(passage: string, line: string) {
 export function continuesBullet(previous: string, line: string, legacy = false) {
   const role = legacy ? legacyRole : hasRole;
   if (!legacy && zh.present.test(previous + line)) return wraps(previous, line);
+  if (!legacy && areaTail(previous, line)) return true;
   const value = clean(line);
   const connected = connects(clean(previous), value, role);
   const wrapped = connected || /^\s/.test(line);
@@ -370,7 +390,7 @@ function datedMetadata(line: string) {
 }
 
 export function competingPeriods(header: string, first: string) {
-  return period.test(header.replace(period, "")) ||
+  return period.test(withoutPeriod(header)) ||
     (period.test(header) && metadataRow(first) && period.test(first));
 }
 
@@ -395,17 +415,46 @@ export function belowBullet(lines: string[], start: number, index: number): "wra
   return named && (zh.finished.test(passage) || dates || companySuffix.test(employer)) ? "role" : "doubt";
 }
 
+// Dates above a heading belong to the role above when it still has none.
+export function strayDates(lines: string[], start: number, index: number) {
+  const { count, dates } = describe(lines, start);
+  return !dates && index >= start + count && leadingDates(lines, index);
+}
+export function leadingDates(lines: string[], index: number) {
+  return datesRow(lines[index]) && titleIndex(lines, index) !== undefined;
+}
+
+// An undated title by area below an unfinished bullet is the rest of it.
+function areaTail(previous: string, line: string) {
+  return !zh.finished.test(previous) && ledArea.test(line.trim()) && !titlePattern.test(line.trim());
+}
+export function belowBulletArea(lines: string[], start: number, index: number) {
+  let from = index - 1;
+  while (from > start && lines[from].trim() && !bullet.test(lines[from])) from--;
+  if (from < start || !bullet.test(lines[from]) || !areaTail(lines[index - 1], lines[index])) return false;
+  const { dates, employer } = describe(lines, index);
+  return !dates && !employer;
+}
+
 export function startsRole(lines: string[], start: number, index: number) {
   const line = lines[index].trim();
   if (bullet.test(line) || index <= (titleIndex(lines, start) ?? start)) return false;
+  if (datesRow(line) || datesRow(lines[index + 1])) {
+    const { count, dates } = describe(lines, start);
+    const body = start + count;
+    if (datesRow(line)) return index >= body && !!dates && leadingDates(lines, index) &&
+      !connects(clean(lines[index - 1]), clean(line));
+    if (index + 1 < body) return false;
+  }
   const below = belowBullet(lines, start, index);
   if (below) return below === "role";
+  if (belowBulletArea(lines, start, index)) return false;
   const role = hasRole(line);
   const next = lines[index + 1] ?? "";
   if (role && (metadataRow(next) || (!period.test(line) && datedEmployer(next)))) return true;
   // A dated, separated heading is a boundary even if its title is unknown.
   if (/[|｜]/.test(line) && period.test(line) && !narrative(line) &&
-      parts(line.replace(period, "")).filter(part => !metadataOnly(part)).length > 1) return true;
+      parts(withoutPeriod(line)).filter(part => !metadataOnly(part)).length > 1) return true;
   const employer = titleIndex(lines, index) !== undefined;
   const name = clean(line);
   const connected = connects(clean(lines[index - 1]), name);
@@ -425,6 +474,19 @@ export function startsRole(lines: string[], start: number, index: number) {
         !(employer && (/^\p{Ll}+\s/u.test(name) || continuationPhrase(name))) &&
         lines[index].search(/\S/) <= lines[i - 1].search(/\S/);
   return true;
+}
+
+// A line under a role detail that reads as another job, known or not.
+export function startsJob(lines: string[], index: number) {
+  const value = clean(lines[index]);
+  const name = isName(value) && !value.includes(",");
+  if (hasRole(value) || titleIndex(lines, index) !== undefined || period.test(value) || /[|｜]/.test(value) ||
+      (name && companySuffix.test(value))) return true;
+  const previous = lines[index - 1];
+  if (/[、，,]\s*$/.test(previous) || zh.openPhrase(previous) || /^\p{Ll}/u.test(value)) return false;
+  const next = lines[index + 1] ?? "";
+  return fieldHeading(value) || (name && !zh.prose(value) && value.length <= (zh.present.test(value) ? 20 : 40) &&
+    !!next.trim() && !bullet.test(next) && !sectionBoundary(next));
 }
 
 export function legacySafe(line: string) {
@@ -497,7 +559,7 @@ export function describeHeading(lines: string[], dates: string, legacy: boolean)
     const date = row.match(period)?.[0];
     const split = legacy ? parts : headingParts;
     const dated = legacy ? undefined : datedEmployer(row);
-    for (const field of split(date ? clean(row).replace(date, "") : row)) {
+    for (const field of split(!date ? row : legacy ? clean(row).replace(date, "") : withoutPeriod(clean(row)))) {
       const part = dated ? field.replace(/[,，]$/, "").trim() : field;
       const label = part.match(metadataLabel);
       const key = label && metadataKey(label[1]);

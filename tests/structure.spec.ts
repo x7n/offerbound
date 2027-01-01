@@ -580,3 +580,125 @@ test("exports join only untouched line breaks from the source page", () => {
   expect(storyText({ wording: "Ran it 2019 -\n2020", excerpt: "- Ran it 2019 -\n2020" })).toBe("Ran it 2019 - 2020");
   expect(storyText({ wording: "Cut cycles\nin half", excerpt: "- Cut cycles\n  to 2 days" })).toBe("Cut cycles\nin half");
 });
+
+test("every role description is kept and exported", () => {
+  const { fields } = normalizeImport("工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n公司简介：支付平台。\n岗位描述：负责网关团队的架构与交付。\n- 主导网关重构。");
+  expect(fields.companies[0].roles[0].summary).toBe("支付平台。\n负责网关团队的架构与交付。");
+  const text = versionText(version(fields));
+  expect(text).toContain("支付平台。");
+  expect(text).toContain("负责网关团队的架构与交付。");
+});
+
+test("dates in brackets leave no trace in the company or title", () => {
+  const company = "星河科技有限公司", job = "高级工程师", now = "2019年3月 - 至今", past = "2019.03-2022.06";
+  for (const [header, ...expected] of [
+    [`${company}（${past}） ${job}`, company, job, past], [`${company}(${past})${job}`, company, job, past],
+    [`${company}（${now}）\n${job}`, company, job, now], [`【${now}】${company} ${job}`, company, job, now],
+    [`[${past}] ${company} ${job}`, company, job, past], [`${company} | ${job}（${now}）`, company, job, now],
+    [`${company} ${job}（${now}）`, company, job, now], [`${company}\n${job}（${now}）`, company, job, now],
+    [`${company}\n${job}\n（${now}）`, company, job, now],
+    ["Acme (2019 - 2022) Engineer", "Acme", "Engineer", "2019 - 2022"], ["Acme (2019 - 2022)\nEngineer", "Acme", "Engineer", "2019 - 2022"],
+    ["Acme\nEngineer (2019 - 2022)", "Acme", "Engineer", "2019 - 2022"],
+  ]) {
+    const text = (/[A-Z]/.test(header) ? "EXPERIENCE\n" : "工作经历\n") + header + "\n- 主导网关重构。";
+    const { fields, matches } = normalizeImport(text);
+    expect(roles(fields), header).toEqual([[...expected, 1]]);
+    expect(matches.filter(row => row.label === "Unassigned"), header).toEqual([]);
+  }
+});
+
+test("work kept from sharing still places its section and heading", () => {
+  for (const [text, order] of [
+    ["EDUCATION\nState University\n\nWORK HISTORY\nAcme | Engineer | 2019 - 2022\n- Built email delivery for 3 teams\n- Improved contact page speed\n\nPROJECTS\nHelper", ["EDUCATION", "WORK HISTORY", "PROJECTS"]],
+    ["教育背景\n示例大学\n\n工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n- 地址解析服务，准确率提升 8%。\n\n项目经历\n测试工具", ["教育背景", "工作经历", "项目经历"]],
+    ["WORK HISTORY\nAcme | Engineer | 2019 - 2022\n- Built email delivery for 3 teams\n\nEDUCATION\nState University\n\nEMPLOYMENT\nOak | Developer | 2015 - 2019\n- Built tools.", ["WORK HISTORY", "EDUCATION"]],
+  ] as const) {
+    const { fields } = normalizeImport(text);
+    expect(fields.companies.length).toBeGreaterThan(0);
+    expect(versionText(version(fields)).split("\n").filter(line => /^(?:EDUCATION|WORK HISTORY|EMPLOYMENT|Experience|PROJECTS|教育背景|工作经历|项目经历)$/.test(line))).toEqual(order);
+  }
+  expect(prepare("WORK HISTORY\nAcme | Engineer | 2019 - 2022\n- Built email delivery for 3 teams", destination).approval?.input.task.experience ?? []).toEqual([]);
+});
+
+test("a wrapped English bullet never becomes a leadership role", () => {
+  const head = "EXPERIENCE\nAcme | Engineer | 2019 - 2022\n";
+  for (const wrapped of ["Worked closely with our\nHead of Product", "Reported weekly status to legal, finance\nDirector of Engineering"]) {
+    const text = head + "- " + wrapped + "\n- Built tools.";
+    const { fields, matches } = normalizeImport(text);
+    expect(roles(fields), wrapped).toEqual([["Acme", "Engineer", "2019 - 2022", 2]]);
+    expect(fields.companies[0].roles[0].stories.map(s => s.contribution)).toEqual([wrapped, "Built tools."]);
+    expect(matches.filter(row => row.label === "Unassigned")).toEqual([]);
+    expect(prepare(text, destination).approval?.input.task.experience).toEqual([text.slice("EXPERIENCE\n".length)]);
+  }
+  for (const [next, employer, title, dates] of [
+    ["Director of Billing Engineering | May 2007 - March 2011", "Acme", "Director of Billing Engineering", "May 2007 - March 2011"],
+    ["Head of Product\nMay 2007 - March 2011", "Acme", "Head of Product", "May 2007 - March 2011"],
+    ["Pine | Head of Product", "Pine", "Head of Product", ""],
+  ])
+    expect(roles(normalizeImport(head + "- Built the tools\n" + next + "\n- Led the team.").fields), next)
+      .toEqual([["Acme", "Engineer", "2019 - 2022", 1], [employer, title, dates, 1]]);
+  // A bullet withheld from the scan must not turn its tail into a role.
+  expect(JSON.stringify(prepare(head + "- Built email reports for our\nHead of Product\n- Built tools.", destination).approval ?? "")).not.toContain("Head of Product");
+});
+
+test("dates above the company or between company and title stay with the role", () => {
+  for (const [heading, [a, x, p, da], [b, y, q, db], [z, dc]] of [
+    ["工作经历", ["星河科技有限公司", "高级工程师", "- 主导重构", "2019年3月 - 2022年6月"], ["云帆物流有限公司", "技术经理", "- 设计平台", "2015年1月 - 2019年2月"], ["软件工程师", "2012年1月 - 2014年12月"]],
+    ["EXPERIENCE", ["Acme", "Engineer", "- Built tools", "2019 - 2022"], ["Pine Labs", "Engineering Manager", "- Led teams", "2015 - 2019"], ["Developer", "2012 - 2015"]],
+  ]) {
+    const two = [[a, x, da, 1], [b, y, db, 1]];
+    for (const [rows, expected] of [
+      [[a, da, x, p, b, db, y, q], two],
+      [[da, a, x, p, db, b, y, q], two],
+      [[a, da, x, p, "", b, db, y, q], two],
+      [[da, a, x, p, "", db, b, y, q], two],
+      [[a, x, da, p, b, y, db, q], two],
+      [[x, a, da, p, y, b, db, q], two],
+      [[a, x, da, p, z, dc, q], [[a, x, da, 1], [a, z, dc, 1]]],
+      [[a, da, x, p, z, dc, q], [[a, x, da, 1], [a, z, dc, 1]]],
+      [[da, a, x, p, dc, z, q], [[a, x, da, 1], [a, z, dc, 1]]],
+      // The role above has no dates, so these may be its own.
+      [[a, x, p, da, b, y, q], [[a, x, "", 1], [b, y, "", 1]]],
+      [[a, x, p, "", da, b, y, q], [[a, x, "", 1], [b, y, "", 1]]],
+      [[a, x, da, b, y, q], [[b, y, "", 1]]],
+    ] as [string[], unknown[][]][]) {
+      const text = [heading, ...rows].join("\n");
+      const { fields, matches } = normalizeImport(text);
+      expect(roles(fields), text).toEqual(expected);
+      if (expected.every(row => row[2])) {
+        expect(matches.filter(row => row.label === "Unassigned"), text).toEqual([]);
+        expect(prepare(text, destination).approval?.input.task.experience, text).toHaveLength(2);
+      } else expect(reviewDocument({ text, matches }, fields).rows.filter(row => row.label === "Unassigned").map(row => row.text).join("\n"), text).toContain(da);
+    }
+  }
+});
+
+test("a wrapped tool list or role description keeps its role", () => {
+  const zh = "工作经历\n星河科技有限公司 | 高级工程师 | 2019年3月 - 至今\n", en = "EXPERIENCE\nAcme | Engineer | 2019 - 2022\n";
+  for (const [text, expected, count] of [
+    [zh + "- 主导网关重构。\n技术栈：Java、Kafka\nRedis、MySQL\n- 编写规范。", { skills: ["Java", "Kafka", "Redis", "MySQL"] }, 2],
+    [zh + "公司简介：面向商户的支付平台，服务全国\n多个城市的商户。\n- 主导网关重构。", { summary: "面向商户的支付平台，服务全国多个城市的商户。" }, 1],
+    [en + "Tools: Go, Java,\nRust, Kafka\n- Built tools.", { skills: ["Go", "Java", "Rust", "Kafka"] }, 1],
+    [en + "- Built tools.\nTools: Go, Java,\nRust, Kafka", { skills: ["Go", "Java", "Rust", "Kafka"] }, 1],
+  ] as const) {
+    const { fields, matches } = normalizeImport(text);
+    expect(fields.companies, text).toHaveLength(1);
+    expect(fields.companies[0].roles, text).toMatchObject([expected]);
+    expect(fields.companies[0].roles[0].stories, text).toHaveLength(count);
+    expect(matches.filter(row => row.label === "Unassigned"), text).toEqual([]);
+    expect(prepare(text, destination).approval?.input.task.experience, text).toEqual([text.slice(text.indexOf("\n") + 1)]);
+  }
+  // Another job or section is never part of the list above it.
+  for (const [text, next] of [
+    [zh + "- 主导网关重构。\n技术栈：Java、Kafka\n", "腾云动力 首席布道师"], [zh + "- 主导网关重构。\n技术栈：Java、Kafka\n", "腾云动力\n首席布道师"],
+    [en + "- Built tools.\nTools: Go, Java\n", "Pine | Wrangler of Bits | 2015 - 2019"], [en + "- Built tools.\nTools: Go, Java\n", "Pine\nWrangler of Bits"],
+  ]) {
+    const source = text + next + "\n- 设计产品";
+    const { fields, matches } = normalizeImport(source);
+    expect(JSON.stringify(fields.companies.flatMap(c => c.roles.map(r => r.skills))), next).not.toMatch(/腾云|Pine/);
+    expect(reviewDocument({ text: source, matches }, fields).rows.filter(row => row.label === "Unassigned").map(row => row.text).join("\n"), next).toContain(next);
+  }
+  const { fields } = normalizeImport(zh + "- 主导网关重构。\n技术栈：Java、Kafka\n教育背景\n示例大学");
+  expect(roles(fields)).toHaveLength(1);
+  expect(fields.template.education).toBe("示例大学");
+});

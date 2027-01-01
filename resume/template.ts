@@ -1,5 +1,5 @@
-import { narrative, dateRange, knownHeading, profileKeys, linkLabels, localRoleHeading, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole, belowBullet } from "./roles.ts";
-import { dutyLabel, isPersonName, heading as chineseHeading, isPlace, labelKey, roleSummaryLabel, sectionKind, spacedProfile, toolLabel } from "./chinese.ts";
+import { narrative, dateRange, knownHeading, profileKeys, linkLabels, localRoleHeading, safeRoleLine, contextJob, possibleJob, roleInList, nestedBullet, headingValue, continuesBullet, companySuffix, withinPeriod, bullet, cityState, clean, describe, titleIndex, hasRole, actionVerb, isAction, metadataOnly, phoneText, extractUrls, markdownLink, safeLine, wrappedPrivateLabel, emptyPrivateLabel, technologySkill, startsRole, belowBullet, belowBulletArea, leadingDates, strayDates, startsJob } from "./roles.ts";
+import { dutyLabel, isPersonName, heading as chineseHeading, finished, isPlace, labelKey, roleSummaryLabel, sectionKind, spacedProfile, toolLabel } from "./chinese.ts";
 import { z } from "zod";
 
 const pair = z.object({ label: z.string(), value: z.string() });
@@ -221,7 +221,7 @@ export function skillPair(row: string) {
 }
 
 // Only copy explicit values. Unrecognized text stays in the immutable source.
-export function readTemplate(text: string, segment = segmentExperience(text)) {
+export function readTemplate(text: string, segment = segmentExperience(text, "", true)) {
   const result = emptyTemplate();
   const { blocks, assignments, tables } = segment;
   const ranges = [...blocks, ...assignments, ...tables];
@@ -382,6 +382,26 @@ export function roleDetail(row: string) {
   return { field: /^role summary$/i.test(match[1]) ? "summary" : "skills", value: match[2].trim() };
 }
 
+// A detail without final punctuation runs on to the next unmarked line.
+function detailEnd(lines: string[], start: number, eligible?: (row: string) => boolean) {
+  let end = start + 1;
+  if (!roleDetail(lines[start])) return end;
+  const indent = lines[start].search(/\S/);
+  while (lines[end]?.trim() && !finished.test(lines[end - 1]) && !bullet.test(lines[end]) &&
+      !knownHeading(lines[end]) && !markdownHeading(lines[end]) && !listContext(lines[end]) && !roleDetail(lines[end]) &&
+      (lines[end].search(/\S/) <= indent || /[、，,]\s*$/.test(lines[end - 1])) && !startsJob(lines, end) && (!eligible || eligible(lines[end]))) end++;
+  return end;
+}
+
+export function roleDetails(lines: string[]) {
+  return lines.flatMap((line, i) => {
+    const detail = roleDetail(line);
+    if (!detail) return [];
+    const rest = lines.slice(i + 1, detailEnd(lines, i)).map(row => row.trim());
+    return { ...detail, value: [detail.value, ...rest].join("\n") };
+  });
+}
+
 export function listedRole(lines: string[], start = 0, eligible?: (row: string) => boolean) {
   const { title, dates, count } = describe(lines, start);
   if (!title) return;
@@ -396,9 +416,11 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     if (eligible && !eligible(row)) break;
     const depth = row.trim().match(/^#+(?=\s)/)?.[0].length;
     const context = listContext(row);
+    const last = detailEnd(lines, i, eligible);
     if (!context && roleDetail(row)) {
       structured = true;
-      end = i + 1;
+      end = last;
+      i = last - 1;
       continue;
     }
     if (context === "job") break;
@@ -424,7 +446,7 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
     if (context && (!tools || indent === tools.labelIndent)) {
       if (context === "tools") {
         const standalone = contextLabel.test(headingValue(row.replace(bullet, "")));
-        let next = i + 1;
+        let next = last;
         while (lines[next]?.trim() === "") next++;
         const child = lines[next];
         if (child && bullet.test(child)) {
@@ -435,7 +457,8 @@ export function listedRole(lines: string[], start = 0, eligible?: (row: string) 
         } else if (section) break;
       } else tools = undefined;
       structured = true;
-      end = i + 1;
+      end = last;
+      i = last - 1;
       continue;
     }
     if (tools) {
@@ -622,20 +645,23 @@ export function segmentExperience(source: string, section = "", local = false) {
   let start: number | undefined;
   // From a line that may not belong to the role above, up to the next heading.
   let doubtful = false;
+  // The last role has no dates, so dates below it may be its own.
+  let undated = false;
   const offsets = [0];
   for (const line of lines) offsets.push(offsets.at(-1)! + line.length + 1);
   const blocks: { text: string; scanText: string; start: number; end: number; offset: number }[] = [];
   function flush(end: number, unsafe = false) {
     if (start === undefined) return;
+    const text = lines.slice(start, end).join("\n").trim();
+    const rows = text.split("\n");
+    const { count, employer, dates } = describe(rows);
+    undated = !dates;
     if (doubtful) {
       doubtful = false;
       partial = true;
       start = undefined;
       return;
     }
-    const text = lines.slice(start, end).join("\n").trim();
-    const rows = text.split("\n");
-    const { count, employer, dates } = describe(rows);
     const body = rows.slice(count);
     if (
       body.some((row) => !metadataOnly(row) && !hasRole(row)) &&
@@ -702,6 +728,7 @@ export function segmentExperience(source: string, section = "", local = false) {
     if (h && !(start !== undefined && belowBullet(lines, start, i) === "wrap")) {
       flush(i);
       inferred = false;
+      undated = false;
       if (knownHeading(line)) roleDepth = undefined;
       else if (roleDepth) partial = true;
       section = h;
@@ -732,6 +759,13 @@ export function segmentExperience(source: string, section = "", local = false) {
     if (!line || !eligible(line)) {
       if (line) partial = true;
       flush(i, !!line);
+      continue;
+    }
+    // Dates that may belong to the role above, or the rest of a bullet that
+    // was left out, must not open a role.
+    if (start === undefined ? (undated && leadingDates(lines, i)) || belowBulletArea(lines, 0, i) : strayDates(lines, start, i)) {
+      flush(i);
+      partial = true;
       continue;
     }
     if (roleInList(lines, i) || listContext(line) === "job") {

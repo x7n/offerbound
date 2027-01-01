@@ -12,8 +12,9 @@ import {
   emptyTemplate,
   readTemplate,
   segmentExperience,
-  roleDetail,
+  roleDetails,
 } from "./template";
+import { joinLines } from "./VersionText";
 import { receipt } from "../agents";
 import {
   citedEvidence,
@@ -564,7 +565,7 @@ export function localCompanies(text: string) {
     const lines = block.split("\n");
     const { employer, canInherit, title, dates, team, location, count } = describe(lines);
     const depth = (line: string) => line.trim().match(/^#+(?=\s)/)?.[0].length;
-    const childDepth = depth(lines[0]) && count > 1 ? depth(lines.slice(1, count).find(line => line.trim()) ?? "") : undefined;
+    const childDepth = depth(lines[0]) && count > 1 ? lines.slice(1, count).map(depth).find(Boolean) : undefined;
     const sibling = previous?.childDepth && previous.childDepth === depth(lines[0]) &&
       sourceLines.slice(previous.end, start).every(line => !line.trim());
     if (!title || !clearRole(block, true)) continue;
@@ -583,10 +584,10 @@ export function localCompanies(text: string) {
       roles: [],
     };
     if (!company) groups.push(group);
-    const details = lines.slice(count).flatMap(line => roleDetail(line) ?? []);
-    const summary = details.find(item => item.field === "summary")?.value;
+    const details = roleDetails(lines.slice(count));
+    const summary = details.filter(item => item.field === "summary").map(item => joinLines(item.value)).join("\n");
     const skills = details.filter(item => item.field === "skills")
-      .flatMap(item => item.value.split(/[,;，、；]/).map(token => token.trim()).filter(Boolean));
+      .flatMap(item => item.value.split(/[,;，、；\n]/).map(token => token.trim()).filter(Boolean));
     group.roles.push({
       ...newRole(),
       ...(summary && { summary }),
