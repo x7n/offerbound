@@ -32,8 +32,6 @@ jobs:
 
   playwright:
     name: Playwright shard ${{ matrix.shard }}/4
-    # Keep the runner available to upload diagnostics on ordinary cancellation.
-    if: ${{ always() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     strategy:
