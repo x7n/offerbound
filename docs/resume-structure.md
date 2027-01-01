@@ -47,19 +47,21 @@ goes last. Backups include the field and accept records without it.
 English and Chinese section headings, dates and titles are recognized. Chinese
 rules are in `resume/chinese.ts` and apply only to lines with Chinese text.
 
-- Company, title, team, place and dates can share a line or use separate lines.
-  Dates can sit above the company, between the company and the title, or below
+- Company, title, team, place and dates can share a line or use separate lines,
+  except in the orders under [Known limits](#known-limits). Dates can have
+  their own line above the company, between the company and the title, or below
   both, with or without brackets. A place in the same brackets becomes the
-  location. One team line can sit between the company and the title. Dates
-  above a company stay in **Needs review** when the role before them has none,
-  because they may belong to that role.
+  location. One team line without a label or dates can sit between the company
+  and the title. Dates above a company stay in **Needs review** when the role
+  before them has none, because they may belong to that role.
 - Dates can use words, numbers, `2019年3月` or `2019.03`, and end with
   `至今` or Present.
 - A tool list without final punctuation continues on the next line when that
   line is also a list, or when the list ends in a comma. A role description
   continues only into an open phrase without numbers. Recognized work
-  statements and job headings are not joined and stay in **Needs review**.
-  Several descriptions in one role are all kept.
+  statements and job headings are not joined. A line that is not joined stays
+  in **Needs review** with the bullets after it. Above the first bullet, it
+  takes the whole role there. Several descriptions in one role are all kept.
 - Bullets can use symbols, `1.`, `1、` or `（1）`. Lists made in Word are read
   from the document's list formatting.
 - Labels such as `工作职责：` or Key achievements are context, not bullets.
@@ -138,6 +140,20 @@ the removal.
 - Below a role description without final punctuation, a Chinese line that is
   only a name joins it. Below a tool list, a heading written with a comma joins
   it when neither field looks like a company or a title.
+- A line that is not joined to the tool list or role description above it, such
+  as `Kubernetes` below `Tools: Go, Java, AWS`, sends the whole role to
+  **Needs review** when it sits above the first bullet. The text is kept.
+- A team name can be saved as the employer when it shares its line with dates,
+  follows a blank line, or opens a second team at the same company. The second
+  team is not flagged for review. Check the employer after import.
+- Some heading orders lose fields. The heading lines stay in **Needs review**:
+  - Dates before the company on one line, with the title below, such as
+    `2019年3月 - 至今 星河科技有限公司` above `高级工程师`, leave the role
+    without its company and dates.
+  - `部门：` and then `职位：` lines below a company leave the role without its
+    company and team, and without dates that sit above them. With `Team:` and
+    `Title:`, the whole role goes to review.
+  - A team line below the title sends the whole role to review.
 - Personal details written as free text, without a recognized label or contact
   format, can still be sent. Check the sharing notice and the text first.
 - These words can also keep a line of ordinary work local, for example
