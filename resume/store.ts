@@ -420,7 +420,7 @@ export function matchesVersion(record: Resume) {
 }
 
 interface Library extends DBSchema {
-  restore: { key: string; value: { id: string; previous?: string | null; shared: boolean; drafts: string[]; versions: [string, string][] } };
+  restore: { key: string; value: { id: string; previous?: string | null; kind?: "target-migration"; shared: boolean; drafts: string[]; versions: [string, string][] } };
   versions: { key: [string, string]; value: ResumeVersion };
   originals: { key: string; value: Original };
   drafts: { key: string; value: Draft };
@@ -478,6 +478,36 @@ export async function settleRestore(db: Database) {
     ...pending.versions.map(key => tx.objectStore("versions").delete(key)),
   ];
   await Promise.all([...deletes, tx.objectStore("restore").delete("pending"), tx.done]);
+}
+
+async function existingRestoreLibrary() {
+  const info = (await indexedDB.databases()).find(db => db.name === "offerbound-resumes");
+  if (!info?.version || info.version < 3) return;
+  if (info.version !== 3) throw Error("Unsupported restore journal");
+  return openDB<Library>("offerbound-resumes", undefined, {
+    upgrade(_db, _old, _next, tx) { tx.abort(); },
+  });
+}
+
+// The caller holds the library lock. Opening an old or absent library would
+// change the source during export, so only inspect an existing journal store.
+export async function hasPendingRestore() {
+  const db = await existingRestoreLibrary();
+  if (!db) return false;
+  try {
+    return !!await db.get("restore", "pending");
+  } finally { db.close(); }
+}
+
+export function recoverTargetMigration() {
+  return navigator.locks.request(libraryLock, async () => {
+    const db = await existingRestoreLibrary();
+    if (!db) return;
+    try {
+      const pending = await db.get("restore", "pending");
+      if (pending?.kind === "target-migration") await settleRestore(db);
+    } finally { db.close(); }
+  });
 }
 
 export function withLibrary<T>(run: (db: Database) => Promise<T>, mode: LockMode = "shared") {

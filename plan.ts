@@ -65,7 +65,7 @@ export function newestFirst(a: { date: string }, b: { date: string }) {
   return Date.parse(b.date) - Date.parse(a.date);
 }
 
-const goal = z.object({
+export const goal = z.object({
   id: z.uuid(),
   date: z.iso.date().optional(),
   hours: z.number().min(0.5).max(80).multipleOf(0.5).optional(),
@@ -286,6 +286,10 @@ export function activeGeneration() {
 }
 
 const writerLock = "offerbound-plan-writers";
+
+export function restorePending() {
+  return localStorage.getItem(pendingKey) !== null;
+}
 
 export function publishRestore(id: string, commit: () => void) {
   localStorage.setItem(pendingKey, id);

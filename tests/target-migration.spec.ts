@@ -1,0 +1,241 @@
+import { createHash } from "node:crypto";
+import { readFile, writeFile } from "node:fs/promises";
+import { test, expect, type Page } from "@playwright/test";
+import JSZip from "jszip";
+
+const key = "offerbound.plan.v2";
+const generation = key + ".generation";
+const name = "Juniper Migration Labs";
+
+function inventory(page: Page) {
+  return page.evaluate(key => {
+    const generation = localStorage.getItem(key + ".generation");
+    const plan = localStorage.getItem(generation ? key + "." + generation : key);
+    return JSON.parse(plan ?? "null")?.companies ?? [];
+  }, key);
+}
+
+async function addTarget(page: Page, company: string) {
+  await page.goto("/targets");
+  await page.getByRole("button", { name: "Add target" }).click();
+  await page.getByLabel("Company name").fill(company);
+  await page.getByRole("button", { name: "Save target" }).click();
+  await expect(page.getByRole("heading", { name: company })).toBeVisible();
+}
+
+async function source(page: Page) {
+  await addTarget(page, name);
+  for (const [title, level, location] of [
+    ["Platform engineer", "Senior", "Remote"],
+    ["Product engineer", "Staff", "Seattle"],
+  ]) {
+    await page.getByRole("button", { name: "Add role" }).click();
+    await page.getByLabel("Role title").fill(title);
+    await page.getByLabel("Level (optional)").fill(level);
+    await page.getByLabel("Location (optional)").fill(location);
+    await page.getByRole("button", { name: "Save role" }).click();
+    await expect(page.locator(".scopes [aria-current]")).toContainText(title);
+  }
+  await page.getByRole("button", { name: "Set a goal" }).click();
+  await page.getByLabel("Ready by").fill("2035-08-19");
+  await page.getByLabel("Hours per week").fill("4.5");
+  await page.getByRole("button", { name: "Save goal" }).click();
+  await expect(page.locator("time")).toHaveAttribute("datetime", "2035-08-19");
+  await page.goto("/agents");
+  const before = await page.evaluate(async () => ({
+    storage: { ...localStorage }, databases: await indexedDB.databases(),
+  }));
+  const requested = page.waitForEvent("download");
+  await page.getByRole("button", { name: "Download target archive" }).click();
+  const download = await requested;
+  expect(download.suggestedFilename()).toBe("offerbound-targets.offerbound-export");
+  const after = await page.evaluate(async () => ({
+    storage: { ...localStorage }, databases: await indexedDB.databases(),
+  }));
+  expect(after).toEqual(before);
+  return readFile((await download.path())!);
+}
+
+async function pick(page: Page, buffer: Buffer) {
+  await page.getByLabel("Target archive file").setInputFiles({
+    name: "synthetic.offerbound-export", mimeType: "application/zip", buffer,
+  });
+}
+
+async function preview(page: Page, archive: Buffer) {
+  await pick(page, archive);
+  await expect(page.getByText("Preview ready. The workspace has not changed.")).toBeVisible();
+  await expect(page.getByText("1 company, 2 roles, 1 goal")).toBeVisible();
+}
+
+const enabled = process.env.NEXT_PUBLIC_OFFERBOUND_MIGRATION_TEST === "1";
+test("the regular Settings build omits target migration", async ({ page }) => {
+  test.skip(enabled, "The gated build is tested below.");
+  await page.goto("/agents");
+  await expect(page.getByRole("heading", { name: "Backup and restore" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Mac target migration test" })).toHaveCount(0);
+});
+
+test.describe("test-gated target migration", () => {
+  test.skip(!enabled, "Requires a migration test build.");
+
+  test("Settings round trip preserves saved fields, stable IDs, order, and goal links", async ({ page, browser }, info) => {
+    const archive = await source(page);
+    const expected = await inventory(page);
+    await writeFile(info.outputPath("synthetic.offerbound-export"), archive);
+    const mac = await browser.newContext();
+    try {
+      const destination = await mac.newPage();
+      await destination.goto(new URL("/agents", page.url()).href);
+      await preview(destination, archive);
+      expect(await inventory(destination)).toEqual([]);
+      await destination.getByRole("button", { name: "Import targets" }).click();
+      await expect(destination.getByText("Target import complete.")).toBeVisible();
+      expect(await inventory(destination)).toEqual(expected);
+      await destination.getByRole("link", { name: "Open imported targets" }).click();
+      await destination.getByRole("link", { name }).click();
+      await destination.getByRole("link", { name: /^Role: Product engineer/ }).click();
+      await expect(destination.locator("time")).toHaveAttribute("datetime", "2035-08-19");
+      await expect(destination.locator(".goal-status").getByText(/4\.5 hours per week/)).toBeVisible();
+      await destination.screenshot({ path: info.outputPath("restored-goal.png") });
+      await destination.reload();
+      expect(await inventory(destination)).toEqual(expected);
+      await destination.goto(new URL("/agents", page.url()).href);
+      await pick(destination, archive);
+      await expect(destination.getByText("Choose an empty workspace before importing.")).toBeVisible();
+    } finally {
+      await mac.close();
+    }
+  });
+
+  for (const edit of ["target", "preferences"]) {
+    test(`a concurrent ${edit} edit after preview blocks publication`, async ({ page, browser }) => {
+      const archive = await source(page);
+      const destination = await browser.newContext({ baseURL: new URL(page.url()).origin });
+      try {
+        const restorePage = await destination.newPage();
+        await restorePage.goto("/agents");
+        await preview(restorePage, archive);
+        const writer = await destination.newPage();
+        if (edit === "target") await addTarget(writer, "Late Synthetic Edit");
+        else {
+          await writer.goto("/agents");
+          await writer.getByLabel("Appearance").selectOption("dark");
+        }
+        const before = await inventory(restorePage);
+        await restorePage.getByRole("button", { name: "Import targets" }).click();
+        await expect(restorePage.getByText("Choose an empty workspace before importing.")).toBeVisible();
+        expect(await inventory(restorePage)).toEqual(before);
+        await pick(restorePage, archive);
+        await expect(restorePage.getByText("Choose an empty workspace before importing.")).toBeVisible();
+      } finally {
+        await destination.close();
+      }
+    });
+  }
+
+  test("malformed ZIPs and records are rejected before preview", async ({ page, browser }) => {
+    const archive = await source(page);
+    const destination = await browser.newContext();
+    try {
+      const restorePage = await destination.newPage();
+      await restorePage.goto(new URL("/agents", page.url()).href);
+      for (const variant of [
+        "format", "version", "manifest schema", "duplicate key", "utf8", "missing", "manifest path", "physical path", "duplicate", "oversized",
+        "compression", "count", "size", "digest", "record schema", "dangling role", "dangling goal",
+      ]) {
+        const zip = await JSZip.loadAsync(archive);
+        const header = JSON.parse(await zip.file("manifest.json")!.async("string"));
+        const roles = JSON.parse(await zip.file("records/roles.json")!.async("string"));
+        const goals = JSON.parse(await zip.file("records/goals.json")!.async("string"));
+        function replace(collection: string, rows: unknown[]) {
+          const contents = JSON.stringify(rows);
+          const entry = header.records.find((row: { collection: string }) => row.collection === collection);
+          entry.bytes = Buffer.byteLength(contents);
+          entry.sha256 = createHash("sha256").update(contents).digest("hex");
+          zip.file(entry.path, contents, { createFolders: false });
+        }
+        switch (variant) {
+          case "format": header.format = "wrong"; break;
+          case "version": header.version = 2; break;
+          case "manifest schema": header.extra = true; break;
+          case "missing": zip.remove("records/goals.json"); break;
+          case "manifest path": header.records[0].path = "../companies.json"; break;
+          case "physical path":
+            zip.remove("records/companies.json");
+            zip.file("../companies.json", "[]", { createFolders: false });
+            break;
+          case "oversized":
+            zip.file("records/companies.json", " ".repeat(256 * 1024 + 1), { createFolders: false });
+            break;
+          case "duplicate": header.records[1] = header.records[0]; break;
+          case "count": header.records[0].count++; break;
+          case "size": header.records[0].bytes++; break;
+          case "digest": header.records[0].sha256 = "0".repeat(64); break;
+          case "record schema":
+            roles[0].extra = true;
+            replace("roles", roles);
+            break;
+          case "dangling role":
+            roles[0].companyId = crypto.randomUUID();
+            replace("roles", roles);
+            break;
+          case "dangling goal":
+            goals[0].roleId = crypto.randomUUID();
+            replace("goals", goals);
+            break;
+        }
+        const json = JSON.stringify(header);
+        zip.file("manifest.json", variant === "utf8" ? Buffer.from([0xff])
+          : variant === "duplicate key" ? '{"version":1,' + json.slice(1) : json);
+        await pick(restorePage, await zip.generateAsync({
+          type: "nodebuffer", compression: variant === "compression" ? "DEFLATE" : "STORE",
+        }));
+        await expect(restorePage.getByText("Invalid or unsupported target archive."), variant).toBeVisible();
+        await expect(restorePage.getByRole("button", { name: "Import targets" }), variant).toHaveCount(0);
+        expect(await inventory(restorePage), variant).toEqual([]);
+      }
+    } finally {
+      await destination.close();
+    }
+  });
+
+  for (const published of [false, true]) {
+    test(`relaunch recovers the ${published ? "published" : "unpublished"} generation`, async ({ page, browser }) => {
+      const archive = await source(page);
+      const destination = await browser.newContext();
+      try {
+        let restorePage = await destination.newPage();
+        const settings = new URL("/agents", page.url()).href;
+        await restorePage.goto(settings);
+        await preview(restorePage, archive);
+        await restorePage.evaluate(({ generation, published }) => {
+          const write = Storage.prototype.setItem;
+          Storage.prototype.setItem = function(key, value) {
+            if (key === generation) {
+              IDBDatabase.prototype.transaction = () => { throw Error("Cleanup interrupted"); };
+              if (!published) throw Error("Publication interrupted");
+            }
+            write.call(this, key, value);
+          };
+        }, { generation, published });
+        await restorePage.getByRole("button", { name: "Import targets" }).click();
+        await expect(restorePage.getByText(published ? "Target import complete." : /Could not finish importing/)).toBeVisible();
+        expect(await inventory(restorePage)).toEqual(published ? await inventory(page) : []);
+        expect(await restorePage.evaluate(key => localStorage.getItem(key + ".pending"), key)).toBeTruthy();
+        await restorePage.close();
+        restorePage = await destination.newPage();
+        await restorePage.goto(settings);
+        await expect.poll(() => restorePage.evaluate(key => localStorage.getItem(key + ".pending"), key)).toBeNull();
+        expect(await inventory(restorePage)).toEqual(published ? await inventory(page) : []);
+        if (!published) {
+          await preview(restorePage, archive);
+          await restorePage.getByRole("button", { name: "Import targets" }).click();
+          await expect(restorePage.getByText("Target import complete.")).toBeVisible();
+        }
+      } finally {
+        await destination.close();
+      }
+    });
+  }
+});

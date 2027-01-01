@@ -10,7 +10,7 @@ import {
   type ReactNode,
 } from "react";
 
-const key = "offerbound.preferences.v1";
+export const preferencesKey = "offerbound.preferences.v1";
 
 const LocalDate = createContext("");
 
@@ -27,7 +27,7 @@ export function useLocalDate() {
 function read() {
   try {
     const plan = JSON.parse(readPlanStorage() || "null");
-    const raw = localStorage.getItem(key);
+    const raw = localStorage.getItem(preferencesKey);
     // A restore publishes a new generation in the same write as the plan.
     // Later General edits stay in preferences and can never overwrite records.
     if (plan?.defaults && storedPreferences(raw).generation !== plan.defaults.generation)
@@ -80,8 +80,8 @@ export function General() {
       const workspace = readWorkspace();
       if (!workspace) throw Error();
       const defaults = { ...currentDefaults(), ...change };
-      const existing = storedPreferences(localStorage.getItem(key));
-      if (!writeWorkspace(workspace.isCurrent, key, JSON.stringify({
+      const existing = storedPreferences(localStorage.getItem(preferencesKey));
+      if (!writeWorkspace(workspace.isCurrent, preferencesKey, JSON.stringify({
         ...existing, ...defaults, generation: workspace.plan.defaults?.generation,
       }))) throw Error();
       window.dispatchEvent(new Event("preferenceschange"));
