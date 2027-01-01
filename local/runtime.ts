@@ -1,3 +1,5 @@
+import { chatOutput, type ChatRequest } from "../floating/protocol.ts";
+import { chatInstructions, lookup, searchQuery } from "./chat.ts";
 import { guideOutput, readGuide } from "../resume/guideProtocol.ts";
 import { checkMessage, checkInstructions, checkOutput, validateChecks, type CheckTask, type CheckRequest } from "../resume/checks.ts";
 import { processInstructions, processInput } from "./processRunbook.ts";
@@ -62,10 +64,12 @@ const probe = {
   rubric: "Explain a safety check.",
 };
 
+type ModelTask = Task | CheckTask | ScanTask | FitTask | RewriteTask | Coaching["coach"] | { kind: "floatingChat" };
+
 function validated(
   value: unknown,
   fields: Partial<Record<keyof typeof usage.shape, unknown>>,
-  task?: Task | CheckTask | ScanTask | FitTask | RewriteTask | Coaching["coach"],
+  task?: ModelTask,
 ) {
   const counts = {
     input: usage.shape.input.safeParse(fields.input).data,
@@ -74,6 +78,10 @@ function validated(
     cacheWrite: usage.shape.cacheWrite.safeParse(fields.cacheWrite).data,
     cost: usage.shape.cost.safeParse(fields.cost).data,
   };
+  if (task?.kind === "floatingChat") {
+    const output = chatOutput.safeParse(value).data;
+    return output ? { feedback: output, usage: counts } : { usage: counts };
+  }
   if (task) {
     if (task.kind === "resumeRewrite" && "section" in task && task.section === "role") {
       try {
@@ -114,7 +122,7 @@ interface Adapter {
   parse(
     stdout: string,
     engine: string,
-    task?: Task | CheckTask | ScanTask | FitTask | RewriteTask | Coaching["coach"],
+    task?: ModelTask,
   ): ReturnType<typeof validated>;
 }
 
@@ -258,6 +266,7 @@ export async function run(
   input:
     | AgentRequest
     | Coaching
+    | ChatRequest
     | ResumeRequest
     | RewriteRequest
     | CheckRequest
@@ -267,7 +276,10 @@ export async function run(
   send?: Send,
 ) {
   const { provider, engine } = input;
-  const task = "task" in input ? input.task : "coach" in input ? input.coach : undefined;
+  const chat = "chat" in input ? input.chat : undefined;
+  const search = chat ? await lookup(searchQuery(chat), signal) : undefined;
+  const task = "task" in input ? input.task : "coach" in input ? input.coach :
+    chat ? { kind: "floatingChat" as const } : undefined;
   const message =
     "task" in input
       ? input.task.kind === "evaluate" ? checkMessage(input.task) : input.task.kind === "scan" || input.task.kind === "fit"
@@ -279,11 +291,13 @@ export async function run(
         ? input.coach.kind === "process"
           ? processInput(input.coach)
           : coachPrompt(input.coach)
-        : instructions + "\n" + JSON.stringify(input.evidence ?? probe);
+        : chat
+          ? chatInstructions + "\n" + JSON.stringify({ ...chat, search })
+          : instructions + "\n" + JSON.stringify("evidence" in input ? input.evidence ?? probe : probe);
   const format = task
     ? JSON.stringify(
         z.toJSONSchema(
-          task.kind === "process" ? processOutput : task.kind === "design"
+          task.kind === "floatingChat" ? chatOutput : task.kind === "process" ? processOutput : task.kind === "design"
             ? designFinding
             : task.kind === "criterion"
               ? judgment
@@ -329,13 +343,14 @@ export async function run(
     const notify =
       send &&
       task &&
+      task.kind !== "floatingChat" &&
       task.kind !== "criterion" &&
       task.kind !== "rewrite"
         ? observe({ provider, task }, send)
         : undefined;
     const args = adapter.args(
       engine,
-      task?.kind === "process"
+      task?.kind === "floatingChat" ? chatInstructions : task?.kind === "process"
         ? processInstructions(task)
         : task?.kind === "design" ||
         task?.kind === "criterion" ||
@@ -415,7 +430,23 @@ export async function run(
       envelope = results[0];
     }
     const parsed = adapter.parse(envelope, engine, task);
-    return code === 0 ? parsed : { usage: parsed.usage };
+    if (code !== 0) return { usage: parsed.usage };
+    if (search && parsed.feedback && "citations" in parsed.feedback) {
+      const sources = [...new Set(parsed.feedback.citations)].flatMap(number => {
+        const source = search.sources[number - 1];
+        return source ? [{ title: source.title, url: source.url }] : [];
+      });
+      return {
+        feedback: {
+          text: parsed.feedback.text,
+          rewrite: !!chat?.excerpt && parsed.feedback.rewrite,
+          sources,
+          searchUnavailable: search.unavailable,
+        },
+        usage: parsed.usage,
+      };
+    }
+    return parsed;
   } finally {
     await rm(cwd, { recursive: true, force: true });
   }

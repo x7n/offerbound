@@ -27,6 +27,11 @@ resolves to one of the same two palettes.
 - At 550 px and below, the toolbar is 46 px high and scrolls with the page.
   The sidebar becomes a two-column grid above the page.
 - The sidebar and Openings start open on each load. Neither state is saved.
+- Floating Bot uses the approved neutral Prism with the angled speech-bubble
+  tail at 32 px inside a 44 px launcher. Anchor it 16 px from the lower-right
+  edge, with the chat panel aligned above it. Keep the current page cue directly
+  under the chat header. The panel is nonmodal so a pointer action outside it
+  can close chat and activate the page control in the same interaction.
 
 ## Surfaces and actions
 

@@ -34,6 +34,7 @@
   --beam-center: light-dark(#4d9fd0, #9ebfff);
   --beam-end: light-dark(#2f8f83, #a1e3db);
   /* The original Prism hues, matched to each surface. */
+  --chat-prism: url("/prism-chat-light.svg");
   --orbit: #3048a8 #6b3fb5 #9a3f97 #4b2d8f;
   --orbit-dark: #50d2ff #c2b1ff #ec9aff #fff;
   --toolbar-height: 49px;
@@ -54,6 +55,7 @@
   :root[data-appearance="system"] {
     color-scheme: dark;
     --orbit: var(--orbit-dark);
+    --chat-prism: url("/prism-chat-dark.svg");
     --plain-on-light: none;
     --plain-on-dark: brightness(0) invert(1);
     --unsupported-opacity: .65;
@@ -65,6 +67,7 @@
 :root[data-appearance="dark"] {
   color-scheme: dark;
   --orbit: var(--orbit-dark);
+  --chat-prism: url("/prism-chat-dark.svg");
   --plain-on-light: none;
   --plain-on-dark: brightness(0) invert(1);
   --unsupported-opacity: .65;
@@ -109,6 +112,7 @@ main {
 }
 main:has(.full-width):not(:has([hidden] .full-width)) { padding-right: var(--gutter); }
 main:focus { outline: none; }
+#main:has(~ #floating-chat) { padding-bottom: 76px; }
 .bar,
 nav,
 .actions,

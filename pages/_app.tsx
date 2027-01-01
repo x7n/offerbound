@@ -12,7 +12,9 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentStatus, useAgent } from "../AgentControls";
-import { usePlan } from "../plan";
+import { defaultModel, usePlan } from "../plan";
+import { FloatingBot } from "../floating/FloatingBot";
+import { currentChatContext } from "../floating/context";
 import { LocalDateProvider } from "../LocalDate";
 import "../styles.css";
 import "../resume/studio.css";
@@ -220,6 +222,11 @@ export default function App({ Component, pageProps }: AppProps) {
           <p role="status">Loading plan…</p>
         )}
       </main>
+      {ready && active && <FloatingBot
+        context={currentChatContext(workspace.plan, router, section)}
+        pageKey={router.asPath}
+        model={defaultModel(workspace.plan)}
+      />}
     </LocalDateProvider>
   );
 }

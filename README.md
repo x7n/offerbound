@@ -526,6 +526,22 @@ Use Node 24 on macOS. Run `npm run build`, then `npm run local` and open
 [the local workspace](http://127.0.0.1:3921). For agent help, save practice
 attempts and import resumes there. Work saved on port 3000 stays on that
 separate origin. Only `npm run local` loads the local runtime.
+
+### Floating Bot
+
+Open Floating Bot from the lower-right Prism launcher. Chat uses the tested
+default model in Settings. The cue below the chat header shows which company,
+opening or practice question will accompany the next message. You can close
+chat with Escape, Close chat or by selecting a control outside the panel.
+
+In Resume Studio, select text and choose **Attach selection**, or paste text
+under **Attach excerpt**. Only the excerpt attached to that message goes with
+it. **Copy** puts the suggested wording on the clipboard.
+
+Set `BRAVE_SEARCH_API_KEY` in the local server environment to enable automatic
+web research on company and opening questions. Web queries use the company
+and opening or role labels with a research topic inferred from the message.
+The chat shows links to sources the model cites. Résumé chat skips web search.
 Keep it on a trusted
 personal machine, never behind a proxy, tunnel or port forward. Anyone
 with access to this local service could consume CLI usage.
