@@ -8,8 +8,9 @@ for input and output tokens, AI calls and incomplete cost calls. Run counts and
 cost per run display dashes because the existing records have no run IDs.
 Select a day in the Daily spend chart to open Daily values at that date.
 
-Floating Bot usage shows calls, input, cached input and output for the
-selected dates. Company and question type each group the same calls, so
+When the selected dates include Floating Bot calls, **Floating Bot usage**
+shows calls, input, cached input and output. Company and question type
+each group the same calls, so
 a call in both tables counts once in the overall totals. Company links
 use the current company name and open the matching company page.
 The ledger retains usage for a deleted company and shows it as unavailable.
@@ -31,7 +32,10 @@ canceled, the server adds one row to `~/.offerbound/<port>/usage.sqlite`.
   estimated cost and the price version used. Prompts, answers, resume text,
   names and results are never written.
 - A Floating Bot row can also hold the company ID and interview question
-  type from the current page context sent with that message. Prior messages
+  type from the current page context sent with that message. Only
+  [recognized question types](../floating/protocol.ts) are stored.
+  Calls without a company or recognized type still count under **No company**
+  or **No question type** in the corresponding table. Prior messages
   can contribute to provider-reported tokens. They supply no attribution.
   Restoring a conversation does not write a usage row.
 - Resume evaluation includes the review that follows a scan, manual resume

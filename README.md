@@ -522,9 +522,10 @@ watches separately and authorize agents on the receiving device.
 For the separate **Mac target migration test** in gated builds, see the
 [synthetic archive guide](docs/mac-target-migration.md).
 
-**Agent Usage** shows tokens or an estimated USD total for resume, behavioral
-answer and system design evaluations. See [Agent usage](docs/agent-usage.md)
-for what is recorded, how estimates work and what the totals leave out.
+In **AI usage**, choose a date range to see calls, tokens and estimated
+spend for evaluations and Floating Bot chats. See the
+[AI usage guide](docs/agent-usage.md) for chat breakdowns, what gets
+recorded and how estimates work.
 
 ## Optional local agents
 
