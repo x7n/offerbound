@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { catalog, staging } from "../catalog/contract.ts";
-import { appendRecords, compose, contribution, dispositions, digest, json, manifestSchema, prepareRelease } from "../catalog/publication.ts";
+import { appendRecords, compose, contribution, dispositions, digest, effectiveBundle, json, manifestSchema, prepareRelease } from "../catalog/publication.ts";
 
 const repository = process.env.GITHUB_REPOSITORY ?? "x7n/offerbound";
 if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error("Invalid repository.");
@@ -79,7 +79,8 @@ function createRef(name: string, sha: string) {
 function inspectIssue(operation: string, number: string, approval?: string) {
   if (!/^[1-9]\d*$/.test(number)) throw new Error("Supply a GitHub issue number.");
   if (operation === "accept") requireMaintainer();
-  const issue = api<{ title: string; body: string | null; state: string; pull_request?: unknown }>(`${repo}/issues/${number}`);
+  const readIssue = () => api<{ title: string; body: string | null; state: string; pull_request?: unknown }>(`${repo}/issues/${number}`);
+  const issue = readIssue();
   if (issue.pull_request || (issue.state !== "open" && !(operation === "validate-event" && process.env.ISSUE_ACTION === "edited"))) {
     if (operation === "validate-event") return;
     throw new Error("An open contribution issue is required.");
@@ -90,30 +91,33 @@ function inspectIssue(operation: string, number: string, approval?: string) {
   const branch = defaultBranch();
   const { source, staged, policy } = sourceAt(branch.tip);
   const { previous } = publishedCatalog();
+  const effective = effectiveBundle(source, policy, previous);
   const revision = { title: issue.title, body: issue.body };
-  let proposed;
-  try {
-    proposed = contribution(revision, source, policy, previous);
-  } catch (error) {
-    if (operation !== "validate-event") throw error;
-    comment(number,
-      "Catalog validation failed. Check JSON, sources, and exact dependency revisions against the catalog contract.");
-    return;
-  }
+  const issueRevision = digest(json(revision));
   if (operation === "validate-event") {
-    comment(number, [
-      "Catalog contract validation passed.",
-      ...proposed.warnings,
-      `Revision: \`${proposed.issueRevision}\``,
-      "An issue edit never updates a previously accepted PR. Preview the current revision before acceptance.",
-    ].join("\n\n"));
+    let result: string[];
+    try {
+      const { warnings } = contribution(revision, effective);
+      result = [
+        "Catalog contract validation passed.",
+        ...warnings,
+        "An issue edit never updates a previously accepted PR. Preview the current revision before acceptance.",
+      ];
+    } catch {
+      result = ["Catalog validation failed. Check JSON, sources, and exact dependency revisions against the catalog contract."];
+    }
+    const current = readIssue();
+    if (current.title === revision.title && current.body === revision.body) {
+      comment(number, [...result, `Revision: \`${issueRevision}\``].join("\n\n"));
+    }
     return;
   }
 
+  const proposed = contribution(revision, effective);
   const changes = json(appendRecords(staged, proposed.added));
   const expected = digest(json({ repository, number, branch, revision, changes }));
   if (operation === "preview-issue") {
-    console.log(json({ issue: Number(number), revision: proposed.issueRevision, approval: expected,
+    console.log(json({ issue: Number(number), revision: issueRevision, approval: expected,
       records: proposed.added, formats: proposed.preview, warnings: proposed.warnings }));
     return;
   }
@@ -136,7 +140,7 @@ function inspectIssue(operation: string, number: string, approval?: string) {
   const open = api<Pull[]>(
     `${repo}/pulls?state=open&head=${encodeURIComponent(`${repository.split("/")[0]}:${head}`)}`,
   );
-  const body = `Closes #${number}\n\nAccepted issue revision: \`${proposed.issueRevision}\`\n\nApproval: \`${approval}\``;
+  const body = `Closes #${number}\n\nAccepted issue revision: \`${issueRevision}\`\n\nApproval: \`${approval}\``;
   const pull = open[0] ?? api<Pull>(`${repo}/pulls`, {
     head, base: branch.name, title: `Accept catalog contribution #${number}`,
     body,

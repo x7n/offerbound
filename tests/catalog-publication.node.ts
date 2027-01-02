@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { catalog } from "../catalog/contract.ts";
-import { contribution, json, prepareRelease } from "../catalog/publication.ts";
+import { contribution, effectiveBundle, json, prepareRelease } from "../catalog/publication.ts";
 const source = { category: "original", url: "https://github.com/synthetic/catalog", attribution: "Synthetic" };
 const company = { id: "fjord", version: 1, name: "Fjord", aliases: [], source };
 const employer = { id: "port", version: 1 };
@@ -48,24 +48,27 @@ test("validates each contribution, flags duplicate questions, and previews order
     issue("question", { questions: [q] }),
     issue("rubric", { rubrics: [{ ...base.rubrics[0], version: 2 }] }),
   ];
-  const proposals = samples.map(sample => contribution(sample, base, empty));
+  const current = effectiveBundle(base, empty);
+  const proposals = samples.map(sample => contribution(sample, current));
   assert.deepEqual(proposals[0].added, { ...staged, companies: [company] });
   assert.deepEqual(proposals[2].preview[0].steps.map(step => step.title), ["Sketch", "Explain"]);
   assert.match(json(proposals[2].preview), /excalidraw/);
   assert.match(json(proposals[3].warnings), /Possible duplicate/);
-  assert.throws(() => contribution(issue("company", { companies: [{ ...company, source: { ...source, url: "http://localhost" } }] }), base, empty));
-  assert.throws(() => contribution(issue("question", { questions: [{ ...q, format: { ...q.format, version: 500 } }] }), base, empty));
+  assert.throws(() => contribution(issue("company", { companies: [{ ...company, source: { ...source, url: "http://localhost" } }] }), current));
+  assert.throws(() => contribution(issue("question", { questions: [{ ...q, format: { ...q.format, version: 500 } }] }), current));
   assert.doesNotThrow(() => contribution(issue("company", { companies: [
     { ...company, version: 3 }, { ...base.companies[0], version: 3 },
-  ] }), base, empty));
-  assert.throws(() => contribution(issue("company", { companies: base.companies }), base, empty), /Duplicate version/);
+  ] }), current));
+  assert.throws(() => contribution(issue("company", { companies: base.companies }), current), /Duplicate version/);
   const policy = { ...empty, takedowns: [
     { collection: "formats" as const, ...format },
     { collection: "questions" as const, id: "bridge", version: 1 },
   ] };
-  assert.throws(() => contribution(samples[3], base, policy), /Unknown question dependency/);
-  assert.doesNotThrow(() => contribution(samples[0], base, policy));
-  assert.throws(() => contribution(issue("company", { families: [base.families[0]] }), base, empty), /this form/);
+  const effective = effectiveBundle(base, policy);
+  assert.throws(() => contribution(samples[3], effective), /Unknown question dependency/);
+  assert.doesNotThrow(() => contribution(samples[0], effective));
+  assert.throws(() => contribution(issue("question", { questions: base.questions }), effective), /Duplicate version/);
+  assert.throws(() => contribution(issue("company", { families: [base.families[0]] }), current), /this form/);
 });
 
 test("duplicate warnings use the latest surviving type, title and prompt", () => {
@@ -77,12 +80,13 @@ test("duplicate warnings use the latest surviving type, title and prompt", () =>
     { collection: "types" as const, id: type.id, version: 2 },
     { collection: "questions" as const, id: removed.id, version: 2 },
   ] };
+  const effective = effectiveBundle(revised, policy);
   const questionWarnings = (title: string, prompt: string) => contribution(issue("question", { questions: [{
     ...removed, id: "other", practiceId: "3bba5b85-9ed9-4cb1-bab0-fe6cc6b990ea", title, prompt,
-  }] }), revised, policy).warnings;
+  }] }), effective).warnings;
   const typeWarnings = (name: string) => contribution(issue("question type or format", {
     types: [{ id: "other", version: 1, name, source }],
-  }), revised, policy).warnings;
+  }), effective).warnings;
   assert.equal(questionWarnings("Bridge", "Other").length, 1);
   assert.equal(questionWarnings("Other", "Design a bridge").length, 1);
   assert.deepEqual(questionWarnings("Tower", "Design a tower"), []);
@@ -137,6 +141,11 @@ test("publishes full bundles with distinct retirements and takedowns and restore
     policy: { ...policy, retirements: policy.retirements.slice(1) },
   });
   assert.deepEqual(correction.preview.restored, [`companies/${company.id}`]);
+  const takenDown = prepareRelease({
+    repository: repo, commit: nextCommit, source, previous,
+    policy: { retirements: [], takedowns: [...policy.takedowns, { ...policy.retirements[0], version: 1 }] },
+  });
+  assert.deepEqual(takenDown.preview.restored, ["companies/fictional-ferry"]);
   assert.equal(correction.manifest.tag, "catalog-v3");
   assert.deepEqual(correction.manifest.retirements, [policy.retirements[1]]);
   assert.deepEqual(correction.manifest.takedowns, policy.takedowns);
@@ -205,6 +214,29 @@ test("CLI checks maintainer permission, binds approval, flags edits and publishe
     assert.match(trace().filter(call => call.payload).at(-2)!.payload!.body!, /issue was edited/);
     assert.match(trace().at(-1)!.payload!.body!, /validation failed/);
 
+    configure("maintain");
+    assert.equal(run("validate-event", "42").status, 0);
+    const success = trace().at(-1)!.payload!.body!;
+    assert.match(success, /validation passed/);
+    assert.ok(success.includes(revision));
+    const invalid = issue("question", { questions: [{ ...base.questions[0], version: 2, format: { ...format, version: 500 } }] });
+    configure("maintain", false, { issue: invalid });
+    assert.equal(run("validate-event", "42").status, 0);
+    const failure = trace().at(-1)!.payload!.body!;
+    assert.match(failure, /validation failed/);
+    assert.ok(failure.includes(createHash("sha256").update(JSON.stringify(invalid, null, 2) + "\n").digest("hex")));
+    for (const [before, after] of [
+      [original, { ...original, title: "Changed" }],
+      [invalid, { ...invalid, body: original.body }],
+    ]) {
+      configure("maintain", false, { issue: before, nextIssue: after });
+      const start = trace().length;
+      assert.equal(run("validate-event", "42").status, 0);
+      const comments = trace().slice(start).filter(call => call.payload);
+      assert.equal(comments.length, 1);
+      assert.match(comments[0].payload!.body!, /issue was edited/);
+    }
+
     configure("maintain", true, { manifest: {} });
     const beforeOutage = trace().length;
     assert.notEqual(run("validate-event", "42").status, 0);
@@ -241,8 +273,20 @@ test("CLI checks maintainer permission, binds approval, flags edits and publishe
     configure("maintain", false, { manifest: missing });
     assert.match(run("preview-issue", "42").stderr, /Keep published takedowns/);
     assert.match(run("accept", "42", approval).stderr, /Keep published takedowns/);
-    assert.equal(run("validate-event", "42").status, 0);
-    assert.match(trace().at(-1)!.payload!.body!, /validation failed/);
+    for (const [options, error] of [
+      [{ manifest: missing }, /Keep published takedowns/],
+      [{ policy: { ...empty, retirements: [{ collection: "companies", id: "fjord" }] } }, /Disposition entries/],
+      [{ policy: { ...empty, takedowns: missing.takedowns.slice(0, 1) } }, /Unknown question dependency/],
+    ] as const) {
+      configure("maintain", false, options);
+      const start = trace().length;
+      const validation = run("validate-event", "42");
+      assert.notEqual(validation.status, 0);
+      assert.match(validation.stderr, error);
+      const comments = trace().slice(start).filter(call => call.payload);
+      assert.equal(comments.length, 1);
+      assert.match(comments[0].payload!.body!, /issue was edited/);
+    }
     configure("maintain", false, { ...snapshot, manifest: missing });
     assert.match(run("preview-release", commit).stderr, /Keep published takedowns/);
     configure("maintain", false, { manifest: { ...manifest, commit: nextCommit } });
@@ -322,7 +366,11 @@ function fakeGitHub() {
   if (path === endpoint) return reply({ default_branch: "main" });
   const relative = path.slice(endpoint.length);
   if (relative === "/collaborators/tester/permission") return reply({ role_name: state.role });
-  if (relative === "/issues/42") return reply({ ...state.issue, state: state.closed ? "closed" : "open" });
+  if (relative === "/issues/42") {
+    reply({ ...state.issue, state: state.closed ? "closed" : "open" });
+    if (state.nextIssue) writeFileSync(process.env.CATALOG_TEST_FIXTURE, JSON.stringify({ ...state, issue: state.nextIssue }));
+    return;
+  }
   if (relative === "/issues/42/comments") return reply({});
   if (relative === "/git/ref/heads/main") return reply({ object: { sha: state.commit } });
   if (state.manifest && relative === "/git/ref/heads/catalog-updates") return reply({ object: { sha: "updates" } });

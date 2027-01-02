@@ -28,7 +28,7 @@ export function compose(seed: Bundle, staged: Records) {
   return catalog.parse({ ...seed, ...appendRecords(seed, staged) });
 }
 
-export function contribution(issue: Issue, base: Bundle, policy: Dispositions, published?: Dispositions) {
+export function contribution(issue: Issue, { source, bundle: effective }: ReturnType<typeof effectiveBundle>) {
   const body = issue.body?.replace(/\r\n/g, "\n") ?? "";
   const match = body.match(/^### (Catalog [^\n]+)\n\n```json\n([\s\S]*?)\n```\s*$/);
   if (!match || !Object.hasOwn(forms, match[1])) throw new Error("Use a catalog issue form with a single JSON payload.");
@@ -43,7 +43,8 @@ export function contribution(issue: Issue, base: Bundle, policy: Dispositions, p
   }
 
   const added = staging.parse(Object.fromEntries(collections.map(name => [name, patch[name] ?? []])));
-  const { bundle } = effectiveBundle(compose(base, added), policy, recordMap(base), published);
+  if (effective !== source) compose(source, added);
+  const bundle = compose(effective, added);
   const warnings: string[] = [];
   const formats: Bundle["formats"] = [];
   for (const type of added.types) {
@@ -78,7 +79,7 @@ export function contribution(issue: Issue, base: Bundle, policy: Dispositions, p
       })),
     })),
   }));
-  return { added, preview, warnings, issueRevision: digest(json(issue)) };
+  return { added, preview, warnings };
 }
 
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
@@ -109,7 +110,7 @@ function recordMap(bundle: Bundle) {
   );
 }
 
-function effectiveBundle(source: Bundle, policy: Dispositions, records: ReturnType<typeof recordMap>, published?: Dispositions) {
+export function effectiveBundle(source: Bundle, policy: Dispositions, published?: Dispositions, records = recordMap(source)) {
   const retired = policy.retirements.map(row => `${row.collection}/${row.id}`);
   const removed = policy.takedowns.map(row => `${row.collection}/${key(row)}`);
   for (const row of published?.takedowns ?? []) {
@@ -122,11 +123,12 @@ function effectiveBundle(source: Bundle, policy: Dispositions, records: ReturnTy
       new Set(removed).size !== removed.length || removed.some(name => !records.has(name))) {
     throw new Error("Disposition entries must be unique and refer to catalog records.");
   }
+  if (!removed.length) return { source, bundle: source, retired, removed };
   const output: Record<string, unknown> = { ...source };
   for (const name of collections) {
     output[name] = source[name].filter(row => !removed.includes(`${name}/${key(row)}`));
   }
-  return { bundle: catalog.parse(output), retired, removed };
+  return { source, bundle: catalog.parse(output), retired, removed };
 }
 
 export function prepareRelease({
@@ -140,7 +142,7 @@ export function prepareRelease({
   for (const [name, row] of prior ?? []) {
     if (json(row) !== json(records.get(name))) throw new Error(`Published record changed or disappeared: ${name}.`);
   }
-  const { bundle: effective, retired, removed } = effectiveBundle(source, policy, records, previous?.policy);
+  const { bundle: effective, retired, removed } = effectiveBundle(source, policy, previous?.policy, records);
   const added = Object.fromEntries([...records].filter(([name]) => !prior?.has(name) && !removed.includes(name)));
   if (previous && !Object.keys(added).length && json(previous.policy) === json(policy)) {
     throw new Error("No catalog changes since the last release.");
@@ -154,6 +156,7 @@ export function prepareRelease({
     bundleSha256: digest(bundle), ...policy,
   });
   const restored = (previous?.policy.retirements ?? [])
+    .filter(({ collection, id }) => effective[collection].some(row => row.id === id))
     .map(row => `${row.collection}/${row.id}`).filter(name => !retired.includes(name));
   return { bundle, manifest, preview: { added, restored, manifest } };
 }
