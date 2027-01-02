@@ -71,8 +71,8 @@ at the default branch tip. It validates submitted JSON, sources, and exact
 dependencies after applying takedowns. Intake and publication both reject
 policies that omit any previously published takedown. Validation flags
 potential duplicates by comparing question titles, prompts, and type names
-against the latest remaining revisions. It also flags formats with different
-IDs when the exact type revision and ordered steps match, including sections,
+against the latest remaining revisions. It flags a format if any surviving
+revision under another ID matches its exact type revision and ordered steps, including sections,
 fields, and choices. Check source rights and near-duplicates during review.
 For a type with its first question, merge a general rubric for that type
 before proposing the question.

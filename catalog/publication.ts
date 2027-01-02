@@ -63,9 +63,8 @@ export function contribution(issue: Issue, { source, bundle: effective }: Return
     const format = bundle.formats.find(f => key(f) === key(q.format))!;
     if (!formats.includes(format)) formats.push(format);
   }
-  const currentFormats = latest(bundle.formats);
   for (const format of added.formats) {
-    if (currentFormats.some(other => other.id !== format.id &&
+    if (bundle.formats.some(other => other.id !== format.id &&
       key(other.type) === key(format.type) && isDeepStrictEqual(other.steps, format.steps))) {
       warnings.push(`Possible duplicate format for ${key(format)}.`);
     }

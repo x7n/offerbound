@@ -94,7 +94,7 @@ test("duplicate warnings use the latest surviving type, title and prompt", () =>
   assert.deepEqual(typeWarnings("Planning"), []);
 });
 
-test("format warnings compare exact type revisions and ordered controls after takedowns", () => {
+test("format warnings compare exact type revisions and ordered controls across all surviving revisions", () => {
   const original = base.formats[0];
   const reordered = { ...original, version: 2, steps: [...original.steps].reverse() };
   const revised = catalog.parse({
@@ -104,6 +104,10 @@ test("format warnings compare exact type revisions and ordered controls after ta
     ...empty, takedowns: [{ collection: "formats", id: original.id, version: 2 }],
   });
   const copy = { ...original, id: "copy", source: { ...source, attribution: "Another contributor" } };
+  const proposal = issue("question type or format", { formats: [copy] });
+  assert.deepEqual(contribution(proposal, effectiveBundle(revised, empty)).warnings, [
+    "Possible duplicate format for copy@1.",
+  ]);
   const warnings = (...formats: typeof original[]) =>
     contribution(issue("question type or format", { formats }), effective).warnings;
   assert.deepEqual(warnings(copy), ["Possible duplicate format for copy@1."]);
