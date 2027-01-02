@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { catalog, key, latest, normalize, staging, type Bundle } from "./contract.ts";
+import { catalog, id, key, latest, normalize, staging, version, type Bundle } from "./contract.ts";
 
 const forms = {
   "Catalog company": ["companies"],
@@ -27,7 +27,7 @@ export function compose(seed: Bundle, staged: Records) {
   return catalog.parse({ ...seed, ...appendRecords(seed, staged) });
 }
 
-export function contribution(issue: Issue, base: Bundle, policy: Dispositions) {
+export function contribution(issue: Issue, base: Bundle, policy: Dispositions, published?: Dispositions) {
   const body = issue.body?.replace(/\r\n/g, "\n") ?? "";
   const match = body.match(/^### (Catalog [^\n]+)\n\n```json\n([\s\S]*?)\n```\s*$/);
   if (!match || !Object.hasOwn(forms, match[1])) throw new Error("Use a catalog issue form with a single JSON payload.");
@@ -42,8 +42,7 @@ export function contribution(issue: Issue, base: Bundle, policy: Dispositions) {
   }
 
   const added = staging.parse(Object.fromEntries(collections.map(name => [name, patch[name] ?? []])));
-  const bundle = compose(base, added);
-  effectiveBundle(bundle, policy, recordMap(base));
+  const { bundle } = effectiveBundle(compose(base, added), policy, recordMap(base), published);
   const warnings: string[] = [];
   const formats: Bundle["formats"] = [];
   for (const type of added.types) {
@@ -82,12 +81,10 @@ export function contribution(issue: Issue, base: Bundle, policy: Dispositions) {
 }
 
 const collection = z.enum(collections);
-const recordId = z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/);
-const positive = z.int().positive();
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
 const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);
-const retirement = z.strictObject({ collection, id: recordId });
-const takedown = retirement.extend({ version: positive });
+const retirement = z.strictObject({ collection, id });
+const takedown = retirement.extend({ version });
 
 export const dispositions = z.strictObject({
   retirements: z.array(retirement),
@@ -97,7 +94,7 @@ type Dispositions = z.infer<typeof dispositions>;
 
 export const manifestSchema = z.strictObject({
   schemaVersion: z.literal(1),
-  version: positive,
+  version,
   commit: sha,
   tag: z.string().regex(/^catalog-v[1-9][0-9]*$/),
   bundleUrl: z.url(),
@@ -112,9 +109,14 @@ function recordMap(bundle: Bundle) {
   );
 }
 
-function effectiveBundle(source: Bundle, policy: Dispositions, records: ReturnType<typeof recordMap>) {
+function effectiveBundle(source: Bundle, policy: Dispositions, records: ReturnType<typeof recordMap>, published?: Dispositions) {
   const retired = policy.retirements.map(row => `${row.collection}/${row.id}`);
   const removed = policy.takedowns.map(row => `${row.collection}/${key(row)}`);
+  for (const row of published?.takedowns ?? []) {
+    if (!removed.includes(`${row.collection}/${key(row)}`)) {
+      throw new Error("Keep published takedowns so older clients can reconcile them.");
+    }
+  }
   const identities = new Set([...records.keys()].map(name => name.split("@")[0]));
   if (new Set(retired).size !== retired.length || retired.some(name => !identities.has(name)) ||
       new Set(removed).size !== removed.length || removed.some(name => !records.has(name))) {
@@ -138,17 +140,12 @@ export function prepareRelease({
   for (const [name, row] of prior ?? []) {
     if (json(row) !== json(records.get(name))) throw new Error(`Published record changed or disappeared: ${name}.`);
   }
-  const { bundle: effective, retired, removed } = effectiveBundle(source, policy, records);
-  for (const row of previous?.policy.takedowns ?? []) {
-    if (!removed.includes(`${row.collection}/${key(row)}`)) {
-      throw new Error("Keep published takedowns so older clients can reconcile them.");
-    }
-  }
+  const { bundle: effective, retired, removed } = effectiveBundle(source, policy, records, previous?.policy);
   const added = Object.fromEntries([...records].filter(([name]) => !prior?.has(name) && !removed.includes(name)));
   if (previous && !Object.keys(added).length && json(previous.policy) === json(policy)) {
     throw new Error("No catalog changes since the last release.");
   }
-  const version = previous ? previous.version + 1 : source.version;
+  const version = Math.max(source.version, previous?.version ?? 0) + 1;
   const tag = `catalog-v${version}`;
   const bundle = json({ ...effective, version });
   const manifest = manifestSchema.parse({
@@ -158,5 +155,5 @@ export function prepareRelease({
   });
   const restored = (previous?.policy.retirements ?? [])
     .map(row => `${row.collection}/${row.id}`).filter(name => !retired.includes(name));
-  return { bundle, manifest, preview: { added, restored, manifest, approval: digest(json(manifest)) } };
+  return { bundle, manifest, preview: { added, restored, manifest } };
 }

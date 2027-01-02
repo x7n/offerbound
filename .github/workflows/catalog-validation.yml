@@ -8,10 +8,6 @@ permissions:
   contents: read
   issues: write
 
-concurrency:
-  group: catalog-issue-${{ github.event.issue.number }}
-  cancel-in-progress: true
-
 jobs:
   validate:
     if: >-

@@ -68,9 +68,11 @@ and discussion on the issue.
 
 The workflow combines the bundled seed with [staged records](../catalog/staging.json)
 at the default branch tip. It validates submitted JSON, sources, and exact
-dependencies, including after removing revisions marked for takedown. It flags
-potential duplicates based on matching question titles or prompts and
-question type names. Check source rights and near-duplicates during review.
+dependencies after applying takedowns. Intake and publication both reject
+policies that omit any previously published takedown. Validation flags
+potential duplicates by comparing question titles, prompts, and type names
+against the latest remaining revisions. Check source rights and
+near-duplicates during review.
 For a type with its first question, merge a general rubric for that type
 before proposing the question.
 
@@ -101,12 +103,18 @@ the last published catalog commit. Select the merge commit for a merged PR.
 Publication combines the seed and staged records at that SHA. Preview lists
 every new record through that commit alongside
 all current dispositions and individually restored entries. Only a repository
-maintainer or admin can publish with the matching approval:
+maintainer or admin can preview or publish. Use the same GitHub account
+for both commands. Approval binds the manifest to the reviewer’s GitHub
+user ID.
 
 ```sh
 node scripts/catalog.ts preview-release DEFAULT_BRANCH_COMMIT
 node scripts/catalog.ts publish DEFAULT_BRANCH_COMMIT APPROVAL
 ```
+
+The first release increments the bundled seed version so that saved practice
+snapshots keep a distinct version. Each later release increments the higher
+of the seed and last published versions.
 
 Publication creates a `catalog-vN` tag and a GitHub release with the
 complete `catalog-bundle.json` for that version. It leaves the GitHub Latest

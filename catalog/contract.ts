@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-const id = z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/);
-const version = z.int().positive();
+export const id = z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/);
+export const version = z.int().positive();
 const text = z.string().trim().min(1);
 const ref = z.strictObject({ id, version });
 // IANA's special-use registry applies to the names and their subdomains.

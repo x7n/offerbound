@@ -38,9 +38,11 @@ function read(path: string, at: string): unknown {
 }
 
 function requireMaintainer() {
-  const actor = api<{ login: string }>("user").login;
-  const { role_name: role } = api<{ role_name: string }>(`${repo}/collaborators/${encodeURIComponent(actor)}/permission`);
+  const { login, id } = api<{ login: string; id: number }>("user");
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error("Invalid GitHub user ID.");
+  const { role_name: role } = api<{ role_name: string }>(`${repo}/collaborators/${encodeURIComponent(login)}/permission`);
   if (role !== "admin" && role !== "maintain") throw new Error("A repository maintainer or admin is required.");
+  return id;
 }
 
 function defaultBranch() {
@@ -89,7 +91,7 @@ function inspectIssue(operation: string, number: string, approval?: string) {
     : "";
   let proposed;
   try {
-    proposed = contribution(revision, source, policy);
+    proposed = contribution(revision, source, policy, publishedCatalog().previous);
   } catch (error) {
     if (operation !== "validate-event") throw error;
     comment(number,
@@ -162,22 +164,29 @@ function precedes(oldCommit: string, newCommit: string) {
   return current === oldCommit;
 }
 
+function publishedCatalog() {
+  const updateTip = ref(`heads/${updateBranch}`);
+  const previous = updateTip ? manifestSchema.parse(read(manifestFile, updateTip)) : undefined;
+  return { updateTip, previous };
+}
+
 function release(operation: string, commit: string, approval?: string) {
   if (!/^[a-f0-9]{40}$/.test(commit)) throw new Error("Supply the full default-branch commit SHA.");
-  if (operation === "publish") requireMaintainer();
+  const reviewer = requireMaintainer();
   if (!precedes(commit, defaultBranch().tip)) throw new Error("Select a commit on the default branch.");
-  const updateTip = ref(`heads/${updateBranch}`);
-  const previous = updateTip && manifestSchema.parse(read(manifestFile, updateTip));
+  const { updateTip, previous } = publishedCatalog();
   if (previous && !precedes(previous.commit, commit)) throw new Error("The release would move the catalog backwards.");
   const candidate = prepareRelease({
     repository, commit, ...sourceAt(commit),
-    previous: previous ? { version: previous.version, ...sourceAt(previous.commit) } : undefined,
+    previous: previous ? { version: previous.version, source: sourceAt(previous.commit).source,
+      policy: { retirements: previous.retirements, takedowns: previous.takedowns } } : undefined,
   });
+  const expected = digest(json({ reviewer, manifest: candidate.manifest }));
   if (operation === "preview-release") {
-    console.log(json(candidate.preview));
+    console.log(json({ ...candidate.preview, approval: expected }));
     return;
   }
-  if (approval !== candidate.preview.approval) throw new Error("Release preview changed. Preview again.");
+  if (approval !== expected) throw new Error("Release preview changed. Preview again.");
 
   const tag = candidate.manifest.tag;
   const existingTag = ref(`tags/${tag}`);
