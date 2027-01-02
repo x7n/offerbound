@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Page } from "@playwright/test";
 import type { Receipt } from "../agents";
 import { estimate, rates, tokens } from "../prices";
+import { report } from "../usage";
 import { expectControlEdge } from "./controlEdge";
 
 const sol = "gpt-6.2-sol";
@@ -297,6 +298,19 @@ test("Floating Bot usage shows Codex cached input as a subset", async ({ page })
   await expect(floating.getByRole("row", { name: /No company/ }).getByRole("cell")).toHaveText(["2", "120", "60", "15"]);
 });
 
+test("missing chat output leaves known input intact and missing cache coverage affects only its day", () => {
+  const entries = [
+    row("2026-12-30", "floating", "claude", sonnet, { input: 16, cacheRead: 40, cacheWrite: 5 }),
+    row("2026-12-31", "resume", "claude", sonnet, { input: 20 }),
+    row("2026-12-31", "floating", "claude", sonnet, { input: 16, output: 3, cacheWrite: 5 }),
+  ];
+  const data = report(entries, "2026-12-30", "2026-12-31", "agent");
+  expect(data.input).toBeUndefined();
+  expect(data.days.map(day => day.input)).toEqual([61, undefined]);
+  expect(data.groups[0].input).toBeUndefined();
+  expect(report(entries, "2026-12-30", "2026-12-30", "feature").floating.input).toBe(61);
+});
+
 test("Floating Bot usage keeps partial Claude cache counts visible with unknown input", async ({ page }) => {
   const companyId = crypto.randomUUID();
   const usage = await open(page, [
@@ -310,6 +324,12 @@ test("Floating Bot usage keeps partial Claude cache counts visible with unknown 
   for (const name of ["Cedar Labs", "Behavioral"])
     await expect(floating.getByRole("row", { name: new RegExp(name) }).getByRole("cell"))
       .toHaveText(["2", "Unknown", "40", "8"]);
+  for (const grouping of ["Workflow", "Agent", "Model"]) {
+    await usage.getByLabel("Group usage by").selectOption(grouping);
+    await usage.locator(".usage-rank-button").click();
+    await expect(usage.locator(".usage-rank-detail:visible").getByRole("definition"))
+      .toHaveText(["Unknown", "8", "2", "2"]);
+  }
 });
 
 test("Settings ranks known workflow spend and opens the selected day", async ({ page }, info) => {
