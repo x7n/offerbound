@@ -1,33 +1,47 @@
 import type { NextRouter } from "next/router";
-import { questionBank } from "../interviews";
-import { questions, type Plan } from "../plan";
+import { createContext, useContext, useLayoutEffect } from "react";
+import { displayedQuestionType, type Prompt } from "../interviews";
+import type { Plan } from "../plan";
 import type { ChatContext } from "./protocol";
 
-export function currentChatContext(plan: Plan, { pathname, query, asPath }: NextRouter, section?: string, independent = false): ChatContext {
+export type PracticeScope = {
+  companyId?: string;
+  roleId?: string;
+  question: NonNullable<ChatContext["question"]>;
+};
+
+export const PracticeContext = createContext<(scope?: PracticeScope) => void>(() => {});
+
+export function usePracticeContext(companyId: string | undefined, roleId: string | undefined,
+  question: Prompt | { id: string; prompt: string } | undefined) {
+  const publish = useContext(PracticeContext);
+  const id = question?.id;
+  const type = question && ("prompt" in question ? "Practice" : displayedQuestionType(question));
+  const text = question && ("prompt" in question ? question.prompt : question.text);
+  useLayoutEffect(() => {
+    if (!id || !type || text === undefined) return;
+    publish({ companyId, roleId, question: { id, type, text: text.slice(0, 6000) } });
+    return () => publish();
+  }, [publish, companyId, roleId, id, type, text]);
+}
+
+export function currentChatContext(plan: Plan, { pathname, query, asPath }: NextRouter,
+  section?: string, practice?: PracticeScope): ChatContext {
   const resume = pathname === "/experience";
-  const starter = pathname === "/practice" && questions.find(q => q.id === query.question);
-  const attempt = pathname === "/assess" ? plan.attempts.find(a => a.id === query.id) : undefined;
-  const unassigned = query.independent || (starter && independent);
-  const selected = starter && !unassigned && query.company === undefined;
-  const roleId = query.answerRole ?? query.role ?? attempt?.role ?? (selected ? plan.selectedRole : undefined);
-  const companyId = query.company ?? attempt?.company ?? (selected ? plan.selected : undefined);
-  const company = unassigned ? undefined : plan.companies.find(c => c.id === companyId ||
-    (companyId === undefined && !!roleId && c.roles.some(r => r.id === roleId)));
+  const roleId = practice ? practice.roleId : query.role;
+  const companyId = practice ? practice.companyId : query.company;
+  const company = plan.companies.find(c => c.id === companyId ||
+    (!practice && companyId === undefined && !!roleId && c.roles.some(r => r.id === roleId)));
   const opening = company?.openings?.find(o => o.id === query.fromOpening ||
     (query.view === "Openings" && asPath.endsWith("#opening-" + o.id)));
   const role = company?.roles.find(r => r.id === (opening?.role ?? roleId));
-  const session = (company ?? plan).sessions?.find(s => s.id === (query.draft ?? query.resume ?? query.submission));
-  const prompt = pathname === "/practice" || query.view === "Questions"
-    ? session?.question ?? (query.answer ? questionBank(plan, company).find(q => q.question.id === query.answer)?.question : undefined)
-    : undefined;
   return {
     page: resume ? "Resume Studio" : opening ? "Opening" : company && pathname === "/targets" ? "Company" : section ?? "Assessment",
     resume,
     company: company && { id: company.id, name: company.name.slice(0, 300) },
     opening: opening && { id: opening.id, title: opening.title.slice(0, 300) },
     role: role?.title.slice(0, 300),
-    question: prompt ? { id: prompt.id, type: prompt.type, text: prompt.text.slice(0, 6000) } :
-      starter ? { id: starter.id, type: "Practice", text: starter.prompt } : undefined,
+    question: practice?.question,
   };
 }
 

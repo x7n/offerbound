@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { Questions } from "../CompanyLibrary";
 import { CompanyEditors } from "../CompanyEditor";
+import { usePracticeContext } from "../floating/context";
 import { questions } from "../plan";
 
 import {
@@ -16,8 +17,6 @@ import {
 
 type Props = TargetNavigation & {
   onSaved: (message: string, pendingNavigation: boolean) => void;
-  independent: boolean;
-  onIndependent: () => void;
 };
 
 export default function QuestionBank(props: Props) {
@@ -44,13 +43,12 @@ function Starter({
   save,
   onSaved,
   onSaveError,
-  independent,
-  onIndependent,
 }: Props) {
   const router = useRouter();
   const [error, setError] = useState("");
   const pending = useRef(false);
   const [saving, setSaving] = useState(false);
+  const [independent, setIndependent] = useState(false);
   const query = router.query;
   const selected = plan.companies.find((c) => c.id === plan.selected);
   const selectedRole = selected?.roles.find(r => r.id === plan.selectedRole);
@@ -76,6 +74,7 @@ function Starter({
   const [draftRole] = useState(role);
   const goal = (role ?? target)?.goal;
   const question = questions.find((q) => q.id === query.question);
+  usePracticeContext(target?.id, role?.id, question);
   const back = bank ? "/practice" : practiceUrl(target, role);
   const roleChanged = !sameRole(role, draftRole);
   const missing =
@@ -174,7 +173,7 @@ function Starter({
             <button
               type="button"
               onClick={() => {
-                onIndependent();
+                setIndependent(true);
                 setError("");
               }}
             >

@@ -1,3 +1,4 @@
+import { usePracticeContext } from "./floating/context";
 import CompanyMark from "./CompanyMark";
 import { CatalogFields } from "./CatalogFields";
 import { catalogLogo } from "./catalog/contract";
@@ -350,6 +351,9 @@ export function PracticeWorkspace({
     <button disabled={busy || unsaved || conflict} aria-current={history ? "page" : undefined}
       onClick={() => { setHistory(true); select(undefined); }}>History ({previous.length})</button>
   </nav>;
+  const entry = selected ? behaviorSnapshot(selected, company) : s;
+  const active = pendingResult ?? entry;
+  usePracticeContext(company?.id, active.role, active.question);
   if (history && !selected) return <section className={"studio " + styles.workspace}>
     <PracticePrompt question={s.question} busy={false} unsaved={false} close={close}>{tabs(false)}</PracticePrompt>
     <div className={styles.sheet}>
@@ -362,12 +366,11 @@ export function PracticeWorkspace({
       </div>)}
     </div>
   </section>;
-  const entry = selected ? behaviorSnapshot(selected, company) : s;
   // Older imports can have a custom standalone label. Keep the draft and
   // its serialized design target consistent without relabeling history.
   const draftLabel = !s.round && s.question.type === "System design" ? "Standalone" : label;
   const props: PracticeProps = {
-    s: pendingResult ?? entry, company, plan, role, label: selected?.label ?? draftLabel,
+    s: active, company, plan, role, label: selected?.label ?? draftLabel,
     save: selected ? attach : (draft, result) => save({ ...draft, label: draftLabel }, result),
     retry: () => save(s), close, conflict, unsaved, stored: !!stored, tabs,
     history: selected && (busy => <>
@@ -376,7 +379,7 @@ export function PracticeWorkspace({
         This assessment is unsaved. Leaving will discard the local result.
         {!submissionChanged && <button onClick={() => attach(pendingResult)}>Retry saving</button>}
       </div>}
-      <SessionHistory session={pendingResult ?? entry} company={company} />
+      <SessionHistory session={active} company={company} />
       {!direct && <button disabled={busy || conflict || unsaved} onClick={() => {
         const draft = restartDraft(plan, company, entry, drafts);
         if (draft) openDraft(draft);

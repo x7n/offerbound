@@ -14,7 +14,7 @@ import { useEffect, useRef, useState } from "react";
 import { AgentStatus, useAgent } from "../AgentControls";
 import { defaultModel, usePlan } from "../plan";
 import { FloatingBot } from "../floating/FloatingBot";
-import { currentChatContext } from "../floating/context";
+import { currentChatContext, PracticeContext, type PracticeScope } from "../floating/context";
 import { LocalDateProvider } from "../LocalDate";
 import "../styles.css";
 import "../resume/studio.css";
@@ -42,10 +42,6 @@ const icons = {
 function updatesInPlace({ pathname, query }: NextRouter) {
   return pathname === "/applications" || (pathname === "/practice" &&
     !["question", "answer", "draft", "submission"].some(key => key in query));
-}
-
-function editorKey(router: NextRouter) {
-  return updatesInPlace(router) ? router.pathname : router.asPath.split("#", 1)[0];
 }
 
 export default function App({ Component, pageProps }: AppProps) {
@@ -88,12 +84,10 @@ export default function App({ Component, pageProps }: AppProps) {
   // Keep one editor in memory during a Settings visit. Its query must stay
   // intact while hidden. Keep effects mounted so returning cannot replay a scan.
   const settings = router.pathname === "/agents";
-  const [editor, setEditor] = useState({ Component, router, independent: false });
+  const [practice, setPractice] = useState<PracticeScope>();
+  const [editor, setEditor] = useState({ Component, router });
   if (!settings && (editor.router !== router || editor.Component !== Component))
-    setEditor({
-      Component, router,
-      independent: editor.independent && editorKey(editor.router) === editorKey(router),
-    });
+    setEditor({ Component, router });
   const Editor = editor.Component;
   const pageKey = updatesInPlace(router) ? router.pathname : router.asPath;
   const previousPath = useRef<string | null>(null);
@@ -203,29 +197,27 @@ export default function App({ Component, pageProps }: AppProps) {
             {settings && <Component {...pageProps} {...workspace} agent={agent} />}
             {editor.router.pathname !== "/agents" && (
               <div hidden={settings} inert={settings} style={{ display: settings ? "none" : "contents" }}>
-                <RouterContext.Provider value={editor.router}>
-                  <Editor
-                    key={editorKey(editor.router)}
-                    {...(editor.router.pathname === "/targets" && { filters, setFilters })}
-                    {...workspace}
-                    {...(editor.router.pathname === "/practice" && {
-                      independent: editor.independent,
-                      onIndependent: () => setEditor({ ...editor, independent: true }),
-                    })}
-                    {...(editor.router.pathname === "/assess" && { agent, showStatus: !settings })}
-                    clearStatus={() => {
-                      setStatus(null);
-                      setSaveError("");
-                    }}
-                    onSaveError={(message: string) => {
-                      setStatus(null);
-                      setSaveError(message);
-                    }}
-                    onSaved={(message: string, pendingNavigation: boolean) =>
-                      setStatus({ message, pendingNavigation })
-                    }
-                  />
-                </RouterContext.Provider>
+                <PracticeContext.Provider value={setPractice}>
+                  <RouterContext.Provider value={editor.router}>
+                    <Editor
+                      key={updatesInPlace(editor.router) ? editor.router.pathname : editor.router.asPath.split("#", 1)[0]}
+                      {...(editor.router.pathname === "/targets" && { filters, setFilters })}
+                      {...workspace}
+                      {...(editor.router.pathname === "/assess" && { agent, showStatus: !settings })}
+                      clearStatus={() => {
+                        setStatus(null);
+                        setSaveError("");
+                      }}
+                      onSaveError={(message: string) => {
+                        setStatus(null);
+                        setSaveError(message);
+                      }}
+                      onSaved={(message: string, pendingNavigation: boolean) =>
+                        setStatus({ message, pendingNavigation })
+                      }
+                    />
+                  </RouterContext.Provider>
+                </PracticeContext.Provider>
               </div>
             )}
           </Monitoring>
@@ -234,7 +226,7 @@ export default function App({ Component, pageProps }: AppProps) {
         )}
       </main>
       {ready && active && <FloatingBot
-        context={currentChatContext(workspace.plan, router, section, editor.independent)}
+        context={currentChatContext(workspace.plan, router, section, settings ? undefined : practice)}
         pageKey={router.asPath}
         model={defaultModel(workspace.plan)}
       />}

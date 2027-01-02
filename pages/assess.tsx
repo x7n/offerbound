@@ -1,3 +1,4 @@
+import { usePracticeContext } from "../floating/context";
 import Link from "next/link";
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
@@ -27,6 +28,8 @@ export default function Assess({
   const router = useRouter();
   const attempt = plan.attempts.find((a) => a.id === router.query.id);
   const question = questions.find((q) => q.id === attempt?.question);
+  usePracticeContext(attempt?.company ?? undefined, attempt?.role,
+    attempt && question ? { id: question.id, prompt: attempt.prompt } : undefined);
   const [draft, setAnswer] = useState<string>();
   const answer = draft ?? attempt?.response ?? "";
   const [assistance, setAssistance] = useState("Unspecified");
