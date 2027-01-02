@@ -21,8 +21,9 @@ canceled, the server adds one row to `~/.offerbound/<port>/usage.sqlite`.
   reviews and the check before applying a rewrite.
 - Resume scans, imports, rewrites, fit checks, interview process drafts,
   starter question assessments and connection tests are not counted.
-- The log stays on this device and is not part of a backup. Each port has its
-  own log. Deleting a resume or practice answer does not change past usage.
+- Each port has its own log. Deleting a resume or practice answer does not
+  change past usage. JSON backups exclude the log. For the separate test
+  archive, see [Mac migration](mac-target-migration.md#archive-contract).
 
 Evaluations made before the log existed are read from the receipts saved with
 them in this browser. Receipts dated after the log started are skipped, because

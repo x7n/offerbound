@@ -519,6 +519,8 @@ Use **Backup and restore** for a
 [partial local export, preview and confirmed restore](docs/backup.md).
 General defaults are optional on both download and restore. Start restored
 watches separately and authorize agents on the receiving device.
+For the separate **Mac target migration test** in gated builds, see the
+[synthetic archive guide](docs/mac-target-migration.md).
 
 **Agent Usage** shows tokens or an estimated USD total for resume, behavioral
 answer and system design evaluations. See [Agent usage](docs/agent-usage.md)

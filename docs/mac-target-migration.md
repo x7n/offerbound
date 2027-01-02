@@ -23,16 +23,18 @@ later complete importer can distinguish it from a full workspace export.
 - `goals.json` keeps stable IDs, owning company and optional role IDs,
   target dates, and weekly hours.
 - `setup.json` contains one record with effective General settings
-  including a compatible legacy time zone, profiles and saved default,
-  test receipts, reference Markdown revisions, rubrics, watch settings
+  including a compatible legacy time zone, named agent profiles and the
+  saved default, connection test receipts with their final outcomes,
+  reference Markdown revisions, rubrics, watch settings
   and role selection, dismissals, pending links, and target selection.
   The setup record distinguishes source companion availability from
   archived history availability. An available snapshot contains completed
   opening report fields and role-linked matches, plus the usage ledger
   and its coverage start date.
 
-Version 1 `target-slice` archives from #135 retain their three-collection
-contract and remain importable without applying setup.
+Setup can travel without any companies. Version 1 `target-slice` archives
+from #135 still require at least one company and import only the three
+target collections without applying setup.
 
 The same schema and link checks apply to export and import. Inspection
 requires declared entries only, rejects duplicate keys and IDs, and
@@ -78,8 +80,10 @@ Recovery discards a staged generation before the durable decision or
 replays the committed generation if the pointer write was interrupted.
 Setup and companion history travel inside the staged Plan generation.
 General reads the restored defaults from that generation until the
-next local General edit. Imported matches and usage are read-only
-history. Settings can display the destination's usage on request.
+next local General edit. Openings shows imported matches as read-only
+history. Settings opens **AI usage** on the imported snapshot or shows
+that history was unavailable. Choose **Show local usage** to view or
+clear the destination's usage without changing the imported snapshot.
 Re-export retains imported history and adds companion usage recorded
 since the import. An imported watch needs a local start action. Each
 saved agent profile needs a successful local test before it can run.
