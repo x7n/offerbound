@@ -84,17 +84,14 @@ function sumKnown(values: (number | undefined)[]) {
 }
 
 function totalInput(entries: Entry[]) {
-  const inputs = [];
-  for (const { feature, provider, usage } of entries) {
-    if (feature !== "floating") {
-      inputs.push(usage.input);
-      continue;
-    }
+  if (!entries.some(e => e.feature === "floating")) return sumKnown(entries.map(e => e.usage.input));
+  let total = 0;
+  for (const { provider, usage } of entries) {
     const input = inputTokens(provider, usage);
     if (input === undefined) return;
-    inputs.push(input);
+    total += input;
   }
-  return sumKnown(inputs);
+  return total;
 }
 
 function summarize(entries: Entry[]) {

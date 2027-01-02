@@ -298,10 +298,31 @@ test("Floating Bot usage shows Codex cached input as a subset", async ({ page })
   await expect(floating.getByRole("row", { name: /No company/ }).getByRole("cell")).toHaveText(["2", "120", "60", "15"]);
 });
 
+test("mixed summaries include Claude cache counts and require complete evaluation input", () => {
+  const day = "2026-12-31";
+  const counts = { input: 16, cacheRead: 40, cacheWrite: 5 };
+  const chat = row(day, "floating", "claude", sonnet, counts);
+  const evaluation = row(day, "resume", "claude", sonnet, counts);
+  const missing = row(day, "resume", "claude", sonnet, {});
+  for (const grouping of ["agent", "model"] as const) {
+    const complete = report([evaluation, chat], day, day, grouping);
+    expect(complete.input).toBe(122);
+    expect(complete.days[0].input).toBe(122);
+    expect(complete.groups[0].input).toBe(122);
+    const partial = report([chat, missing], day, day, grouping);
+    expect(partial.input).toBeUndefined();
+    expect(partial.days[0].input).toBeUndefined();
+    expect(partial.groups[0].input).toBeUndefined();
+    expect(partial.floating.input).toBe(61);
+  }
+  const workflows = report([evaluation, missing, chat], day, day, "feature");
+  expect(workflows.groups.find(group => group.name === "Resume evaluation")?.input).toBe(16);
+});
+
 test("missing chat output leaves known input intact and missing cache coverage affects only its day", () => {
   const entries = [
     row("2026-12-30", "floating", "claude", sonnet, { input: 16, cacheRead: 40, cacheWrite: 5 }),
-    row("2026-12-31", "resume", "claude", sonnet, { input: 20 }),
+    row("2026-12-31", "resume", "claude", sonnet, { input: 20, cacheRead: 0, cacheWrite: 0 }),
     row("2026-12-31", "floating", "claude", sonnet, { input: 16, output: 3, cacheWrite: 5 }),
   ];
   const data = report(entries, "2026-12-30", "2026-12-31", "agent");
