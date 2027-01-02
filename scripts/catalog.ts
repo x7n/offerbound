@@ -2,13 +2,14 @@ import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { catalog } from "../catalog/contract.ts";
-import { contribution, dispositions, digest, json, manifestSchema, prepareRelease } from "../catalog/publication.ts";
+import { catalog, staging } from "../catalog/contract.ts";
+import { appendRecords, compose, contribution, dispositions, digest, json, manifestSchema, prepareRelease } from "../catalog/publication.ts";
 
 const repository = process.env.GITHUB_REPOSITORY ?? "x7n/offerbound";
 if (!/^[\w.-]+\/[\w.-]+$/.test(repository)) throw new Error("Invalid repository.");
 const repo = `repos/${repository}`;
 const updateBranch = "catalog-updates";
+const stagingFile = "catalog/staging.json";
 const manifestFile = "manifest.json";
 
 function gh(args: string[], input?: unknown, missing = false) {
@@ -49,14 +50,22 @@ function defaultBranch() {
   return { name, tip };
 }
 
-function commitWithFile(path: string, content: string, message: string, parent?: string) {
-  const baseTree = parent && api<{ tree: { sha: string } }>(`${repo}/git/commits/${parent}`).tree.sha;
+function gitCommit(sha: string) {
+  return api<{ tree: { sha: string }; parents: { sha: string }[] }>(`${repo}/git/commits/${sha}`);
+}
+
+function treeWithFile(path: string, content: string, parent?: string) {
+  const baseTree = parent && gitCommit(parent).tree.sha;
   const tree = api<{ sha: string }>(`${repo}/git/trees`, {
     base_tree: baseTree,
     tree: [{ path, mode: "100644", type: "blob", content }],
   });
+  return tree.sha;
+}
+
+function createCommit(tree: string, message: string, parent?: string) {
   return api<{ sha: string }>(`${repo}/git/commits`, {
-    message, tree: tree.sha, parents: parent ? [parent] : [],
+    message, tree, parents: parent ? [parent] : [],
   }).sha;
 }
 
@@ -68,33 +77,27 @@ function inspectIssue(operation: string, number: string, approval?: string) {
   if (!/^[1-9]\d*$/.test(number)) throw new Error("Supply a GitHub issue number.");
   if (operation === "accept") requireMaintainer();
   const issue = api<{ title: string; body: string | null; state: string; pull_request?: unknown }>(`${repo}/issues/${number}`);
-  if (issue.pull_request || issue.state !== "open") {
+  if (issue.pull_request || (issue.state !== "open" && !(operation === "validate-event" && process.env.ISSUE_ACTION === "edited"))) {
     if (operation === "validate-event") return;
     throw new Error("An open contribution issue is required.");
   }
   const branch = defaultBranch();
-  const base = catalog.parse(read("catalog/bundle.json", branch.tip));
+  const { source, staged, policy } = sourceAt(branch.tip);
   const revision = { title: issue.title, body: issue.body };
   const editNotice = process.env.ISSUE_ACTION === "edited"
     ? "\n\nThe issue was edited. Any earlier approval applies only to its original revision and PR payload."
     : "";
   let proposed;
   try {
-    proposed = contribution(revision, base, `${repository}#${number}`);
+    proposed = contribution(revision, source, policy);
   } catch (error) {
     if (operation !== "validate-event") throw error;
-    comment(number, digest(json(revision)),
+    comment(number,
       "Catalog validation failed. Check JSON, sources, and exact dependency revisions against the catalog contract." + editNotice);
     return;
   }
-  if (operation === "preview-issue") {
-    console.log(json({ issue: Number(number), revision: proposed.issueRevision, approval: proposed.approval,
-      records: proposed.added, formats: proposed.preview, warnings: proposed.warnings }));
-    return;
-  }
-
   if (operation === "validate-event") {
-    comment(number, proposed.issueRevision, [
+    comment(number, [
       "Catalog contract validation passed.",
       ...proposed.warnings,
       `Revision: \`${proposed.issueRevision}\``,
@@ -103,44 +106,60 @@ function inspectIssue(operation: string, number: string, approval?: string) {
     return;
   }
 
-  if (approval !== proposed.approval) throw new Error("The issue or catalog base changed. Preview again.");
+  const changes = json(appendRecords(staged, proposed.added));
+  const expected = digest(json({ repository, number, branch, revision, changes }));
+  if (operation === "preview-issue") {
+    console.log(json({ issue: Number(number), revision: proposed.issueRevision, approval: expected,
+      records: proposed.added, formats: proposed.preview, warnings: proposed.warnings }));
+    return;
+  }
+
+  if (approval !== expected) throw new Error("The issue or catalog base changed. Preview again.");
   const head = `catalog/issue-${number}-${approval}`;
-  const changes = json(proposed.bundle);
-  const existing = ref(`heads/${head}`);
-  if (existing) {
-    if (json(catalog.parse(read("catalog/bundle.json", existing))) !== changes) {
+  const tree = treeWithFile(stagingFile, changes, branch.tip);
+  let commit = ref(`heads/${head}`);
+  if (commit) {
+    const existing = gitCommit(commit);
+    if (existing.tree.sha !== tree || existing.parents.length !== 1 || existing.parents[0].sha !== branch.tip) {
       throw new Error("The accepted branch differs from the reviewed payload.");
     }
   } else {
-    const commit = commitWithFile("catalog/bundle.json", changes, `Accept catalog issue #${number}`, branch.tip);
+    commit = createCommit(tree, `Accept catalog issue #${number}`, branch.tip);
     createRef(`heads/${head}`, commit);
   }
-  const open = api<{ html_url: string }[]>(
+  type Side = { ref: string; sha: string; repo: { full_name: string } };
+  type Pull = { html_url: string; base: Side; head: Side };
+  const open = api<Pull[]>(
     `${repo}/pulls?state=open&head=${encodeURIComponent(`${repository.split("/")[0]}:${head}`)}`,
   );
-  const pull = open[0] ?? api<{ html_url: string }>(`${repo}/pulls`, {
+  const pull = open[0] ?? api<Pull>(`${repo}/pulls`, {
     head, base: branch.name, title: `Accept catalog contribution #${number}`,
     body: `Closes #${number}\n\nAccepted issue revision: \`${proposed.issueRevision}\`\n\nApproval: \`${approval}\``,
   });
+  if (pull.base.repo.full_name !== repository || pull.base.ref !== branch.name || pull.base.sha !== branch.tip ||
+      pull.head.repo.full_name !== repository || pull.head.ref !== head || pull.head.sha !== commit) {
+    throw new Error("The pull request differs from the reviewed branches.");
+  }
   console.log(pull.html_url);
 }
 
-function comment(number: string, revision: string, body: string) {
-  api(`${repo}/issues/${number}/comments`, { body: `${body}\n\n<!-- catalog-validation:${revision} -->` });
+function comment(number: string, body: string) {
+  api(`${repo}/issues/${number}/comments`, { body });
 }
 
 function sourceAt(commit: string) {
+  const seed = catalog.parse(read("catalog/bundle.json", commit));
+  const staged = staging.parse(read(stagingFile, commit));
   return {
-    source: catalog.parse(read("catalog/bundle.json", commit)),
+    staged, source: compose(seed, staged),
     policy: dispositions.parse(read("catalog/dispositions.json", commit)),
   };
 }
 
 function precedes(oldCommit: string, newCommit: string) {
-  if (oldCommit === newCommit) return true;
-  return api<{ merge_base_commit: { sha: string } }>(
-    `${repo}/compare/${oldCommit}...${newCommit}?per_page=1`,
-  ).merge_base_commit.sha === oldCommit;
+  let current: string | undefined = newCommit;
+  while (current && current !== oldCommit) current = gitCommit(current).parents[0]?.sha;
+  return current === oldCommit;
 }
 
 function release(operation: string, commit: string, approval?: string) {
@@ -178,7 +197,8 @@ function release(operation: string, commit: string, approval?: string) {
     }
     const published = gh(["release", "download", tag, "--repo", repository, "--pattern", "catalog-bundle.json", "--output", "-"]);
     if (digest(published!) !== candidate.manifest.bundleSha256) throw new Error("Published asset differs from the preview.");
-    const next = commitWithFile(manifestFile, json(candidate.manifest), `Publish ${tag}`, updateTip || undefined);
+    const tree = treeWithFile(manifestFile, json(candidate.manifest), updateTip || undefined);
+    const next = createCommit(tree, `Publish ${tag}`, updateTip || undefined);
     if (updateTip) api(`${repo}/git/refs/heads/${updateBranch}`, { sha: next, force: false }, "PATCH");
     else createRef(`heads/${updateBranch}`, next);
     console.log(`https://raw.githubusercontent.com/${repository}/${updateBranch}/${manifestFile}`);

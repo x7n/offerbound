@@ -1,16 +1,34 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { catalog } from "../catalog/contract.ts";
-import { contribution, digest, json, prepareRelease } from "../catalog/publication.ts";
-import fixture from "../catalog/bundle.json" with { type: "json" };
-
-const base = catalog.parse(fixture);
-const source = base.companies[0].source;
-const company = { id: "fictional-fjord", version: 1, name: "Fictional Fjord", aliases: [], source };
+import { contribution, json, prepareRelease } from "../catalog/publication.ts";
+const source = { category: "original", url: "https://github.com/synthetic/catalog", attribution: "Synthetic" };
+const company = { id: "fjord", version: 1, name: "Fjord", aliases: [], source };
+const employer = { id: "port", version: 1 };
+const family = { id: "engineering", version: 1 };
+const type = { id: "design", version: 1 };
+const format = { id: "diagram", version: 1 };
+const base = catalog.parse({
+  schemaVersion: 1, version: 1,
+  companies: [{ ...employer, name: "Port", aliases: [], source }],
+  families: [{ ...family, name: "Engineering", levels: ["senior"], source }],
+  types: [{ ...type, name: "Design", source }],
+  formats: [{ ...format, type, source, steps: ["Sketch", "Explain"].map((title, i) => ({
+    id: "step-" + i, title, sections: [{ id: "section-" + i, title, optional: false,
+      fields: [{ id: "input-" + i, label: title, required: true, kind: i ? "long-text" : "excalidraw" }] }],
+  })) }],
+  questions: [{ id: "bridge", version: 1, practiceId: "77b425d9-e59e-49be-a4d7-c743ddd1160b",
+    title: "Bridge", prompt: "Design a bridge", format, source }],
+  rubrics: [{ id: "clarity", version: 1, type, source, criteria: [{ name: "Clarity", expectation: "Label the diagram" }] }],
+  processes: [{ id: "hiring", version: 1, company: employer, family, role: "Engineer", source,
+    rounds: [{ id: "onsite", name: "Onsite", type }] }],
+});
+const staged = { companies: [], families: [], types: [], formats: [], questions: [], rubrics: [], processes: [] };
 const commit = "a".repeat(40);
 const nextCommit = "b".repeat(40);
 const repo = "synthetic/catalog";
@@ -29,15 +47,24 @@ test("validates each contribution, flags duplicate questions, and previews order
     issue("question", { questions: [q] }),
     issue("rubric", { rubrics: [{ ...base.rubrics[0], version: 2 }] }),
   ];
-  const proposals = samples.map(sample => contribution(sample, base, repo));
-  assert.deepEqual(proposals[0].added, { companies: [company] });
-  assert.deepEqual(proposals[2].preview[0].steps.map(step => step.title), base.formats[0].steps.map(step => step.title));
+  const proposals = samples.map(sample => contribution(sample, base, empty));
+  assert.deepEqual(proposals[0].added, { ...staged, companies: [company] });
+  assert.deepEqual(proposals[2].preview[0].steps.map(step => step.title), ["Sketch", "Explain"]);
   assert.match(json(proposals[2].preview), /excalidraw/);
   assert.match(json(proposals[3].warnings), /Possible duplicate/);
-  assert.throws(() => contribution(issue("company", { companies: [{ ...company, source: { ...source, url: "http://localhost" } }] }), base, repo));
-  assert.throws(() => contribution(issue("question", { questions: [{ ...q, format: { ...q.format, version: 500 } }] }), base, repo));
-  assert.throws(() => contribution(issue("company", { companies: [{ ...company, version: 2 }] }), base, repo), /next revision/);
-  assert.throws(() => contribution(issue("company", { families: [base.families[0]] }), base, repo), /this form/);
+  assert.throws(() => contribution(issue("company", { companies: [{ ...company, source: { ...source, url: "http://localhost" } }] }), base, empty));
+  assert.throws(() => contribution(issue("question", { questions: [{ ...q, format: { ...q.format, version: 500 } }] }), base, empty));
+  assert.doesNotThrow(() => contribution(issue("company", { companies: [
+    { ...company, version: 3 }, { ...base.companies[0], version: 3 },
+  ] }), base, empty));
+  assert.throws(() => contribution(issue("company", { companies: base.companies }), base, empty), /Duplicate version/);
+  const policy = { ...empty, takedowns: [
+    { collection: "formats" as const, ...format },
+    { collection: "questions" as const, id: "bridge", version: 1 },
+  ] };
+  assert.throws(() => contribution(samples[3], base, policy), /Unknown question dependency/);
+  assert.doesNotThrow(() => contribution(samples[0], base, policy));
+  assert.throws(() => contribution(issue("company", { families: [base.families[0]] }), base, empty), /this form/);
 });
 
 test("publishes full bundles with distinct retirements and takedowns and restores selected entries", () => {
@@ -50,7 +77,7 @@ test("publishes full bundles with distinct retirements and takedowns and restore
   };
   const first = prepareRelease({ repository: repo, commit, source, policy });
   assert.equal(first.manifest.tag, "catalog-v1");
-  assert.equal(first.manifest.bundleSha256, digest(first.bundle));
+  assert.equal(first.manifest.bundleSha256, createHash("sha256").update(first.bundle).digest("hex"));
   const full = catalog.parse(JSON.parse(first.bundle));
   assert.deepEqual(full.companies, source.companies);
   assert.equal(full.questions.length, source.questions.length - 1);
@@ -74,7 +101,8 @@ test("CLI checks maintainer permission, binds approval, flags edits and publishe
   const directory = mkdtempSync(join(tmpdir(), "catalog-cli-test-"));
   const fixturePath = join(directory, "fixture.json");
   const tracePath = join(directory, "trace.jsonl");
-  const original = issue("company", { companies: [company] });
+  const original = { title: "Fjord", body: '### Catalog company\n\n```json\n{"companies":[{"id":"fjord","version":1,"name":"Fjord","aliases":[],"source":{"category":"original","url":"https://github.com/synthetic/catalog","attribution":"Synthetic"}}]}\n```' };
+  const revision = "69e39850337c09f956038a13e05cd4369af89154ec1ae7ec21b0abbeb1a392cc";
   const env = {
     ...process.env, PATH: directory + delimiter + process.env.PATH, GITHUB_REPOSITORY: repo,
     CATALOG_TEST_FIXTURE: fixturePath, CATALOG_TEST_TRACE: tracePath, ISSUE_ACTION: "edited",
@@ -83,10 +111,10 @@ test("CLI checks maintainer permission, binds approval, flags edits and publishe
   const run = (operation: string, target: string, approval?: string) => spawnSync(process.execPath,
     ["--disable-warning=MODULE_TYPELESS_PACKAGE_JSON", "scripts/catalog.ts", operation, target, ...(approval ? [approval] : [])],
     { env, encoding: "utf8" });
-  const configure = (role: string, edited = false) => writeFileSync(fixturePath, json({
-    role, base, commit, repo, issue: edited ? { ...original, title: "Edited contribution" } : original,
+  const configure = (role: string, edited = false, options = {}) => writeFileSync(fixturePath, json({
+    role, base, staged, commit, nextCommit, repo, ...options, issue: edited ? { ...original, title: "Edited contribution" } : original,
   }));
-  type Call = { path: string; payload?: { body?: string; content?: string; ref?: string; tree?: { content: string }[] } };
+  type Call = { path: string; payload?: { body?: string; content?: string; ref?: string; tree?: { path: string; content: string }[] } };
   const trace = () => readFileSync(tracePath, "utf8").trim().split("\n").map(line => JSON.parse(line) as Call);
   try {
     writeFileSync(join(directory, "gh"), `#!/usr/bin/env node\n(${fakeGitHub.toString()})();\n`, { mode: 0o755 });
@@ -94,6 +122,7 @@ test("CLI checks maintainer permission, binds approval, flags edits and publishe
     const preview = run("preview-issue", "42");
     assert.equal(preview.status, 0, preview.stderr);
     const approval = JSON.parse(preview.stdout).approval;
+    assert.equal(JSON.parse(preview.stdout).revision, revision);
     assert.match(run("accept", "42", approval).stderr, /maintainer or admin/);
     assert.match(run("publish", commit, "old-preview").stderr, /maintainer or admin/);
     assert.equal(trace().some(call => !!call.payload), false);
@@ -107,19 +136,35 @@ test("CLI checks maintainer permission, binds approval, flags edits and publishe
     assert.equal(accepted.status, 0, accepted.stderr);
     assert.equal(accepted.stdout.trim(), "https://github.com/synthetic/catalog/pull/7");
     const writes = trace().filter(call => call.payload);
-    assert.deepEqual(JSON.parse(writes[0].payload!.tree![0].content).companies, [...base.companies, company]);
+    const files = writes[0].payload!.tree!;
+    assert.deepEqual(files.map(file => file.path), ["catalog/staging.json"]);
+    assert.deepEqual(JSON.parse(files[0].content), { ...staged, companies: [company] });
     assert.match(writes[3].payload!.body!, /Closes #42/);
-    assert.match(writes[3].payload!.body!, new RegExp(digest(json(original))));
+    assert.match(writes[3].payload!.body!, new RegExp(revision));
 
-    configure("maintain", true);
+    configure("maintain", true, { closed: true, staged: JSON.parse(files[0].content) });
+    assert.match(run("accept", "42", editedPreview.approval).stderr, /open contribution issue/);
     assert.equal(run("validate-event", "42").status, 0);
     const afterEdit = trace().filter(call => call.payload).slice(writes.length);
     assert.equal(afterEdit.length, 1);
     assert.match(afterEdit[0].payload!.body!, /earlier approval applies only to its original revision and PR payload/);
 
+    const head = "catalog/issue-42-" + approval;
+    for (const mismatch of ["tree", "parent", "base", "head", "none"]) {
+      configure("maintain", false, { head, mismatch });
+      const retry = run("accept", "42", approval);
+      if (mismatch === "none") assert.equal(retry.status, 0, retry.stderr);
+      else assert.match(retry.stderr, /differs from the reviewed/);
+    }
+    configure("maintain", false, { staged: JSON.parse(files[0].content) });
     const releasePreview = run("preview-release", commit);
     assert.equal(releasePreview.status, 0, releasePreview.stderr);
-    const releaseApproval = JSON.parse(releasePreview.stdout).approval;
+    assert.deepEqual(JSON.parse(releasePreview.stdout).added["companies/fjord@1"], company);
+    assert.match(run("preview-release", nextCommit).stderr, /default branch/);
+    const { manifest, approval: releaseApproval } = JSON.parse(releasePreview.stdout);
+    configure("maintain", false, { manifest: { ...manifest, commit: nextCommit } });
+    assert.match(run("preview-release", commit).stderr, /move the catalog backwards/);
+    configure("maintain", false, { staged: JSON.parse(files[0].content) });
     assert.match(run("publish", nextCommit, releaseApproval).stderr, /default branch/);
     assert.match(run("publish", commit, "old-preview").stderr, /Preview again/);
     const published = run("publish", commit, releaseApproval);
@@ -160,21 +205,37 @@ function fakeGitHub() {
   if (path === endpoint) return reply({ default_branch: "main" });
   const relative = path.slice(endpoint.length);
   if (relative === "/collaborators/tester/permission") return reply({ role_name: state.role });
-  if (relative === "/issues/42") return reply({ ...state.issue, state: "open" });
+  if (relative === "/issues/42") return reply({ ...state.issue, state: state.closed ? "closed" : "open" });
   if (relative === "/issues/42/comments") return reply({});
   if (relative === "/git/ref/heads/main") return reply({ object: { sha: state.commit } });
+  if (state.manifest && relative === "/git/ref/heads/catalog-updates") return reply({ object: { sha: "updates" } });
+  if (relative === "/contents/manifest.json?ref=updates") return reply(state.manifest);
+  if (state.head && relative === "/git/ref/heads/" + state.head) return reply({ object: { sha: "accepted" } });
   if (relative.startsWith("/git/ref/") || relative.startsWith("/releases/tags/")) {
     console.error("gh: Not Found (HTTP 404)");
     process.exitCode = 1;
     return;
   }
-  if (relative.startsWith("/compare/")) return reply({ merge_base_commit: { sha: state.commit } });
+  if (relative.startsWith("/contents/catalog/staging.json?ref=")) return reply(state.staged);
   if (relative.startsWith("/contents/catalog/bundle.json?ref=")) return reply(state.base);
   if (relative.startsWith("/contents/catalog/dispositions.json?ref=")) return reply({ retirements: [], takedowns: [] });
-  if (relative === "/git/commits/" + state.commit) return reply({ tree: { sha: "tree" } });
+  if (relative === "/git/commits/" + state.commit) return reply({
+    tree: { sha: "tree" }, parents: [{ sha: "root" }, { sha: state.nextCommit }],
+  });
+  if (relative === "/git/commits/root") return reply({ parents: [] });
+  if (relative === "/git/commits/accepted") return reply({
+    tree: { sha: state.mismatch === "tree" ? "unrelated-files" : "synthetic-sha" },
+    parents: [{ sha: state.mismatch === "parent" ? "root" : state.commit }],
+  });
   if (relative === "/git/trees" || relative === "/git/commits") return reply({ sha: "synthetic-sha" });
   if (relative === "/git/refs") return reply({});
-  if (relative.startsWith("/pulls?")) return reply([]);
-  if (relative === "/pulls") return reply({ html_url: "https://github.com/synthetic/catalog/pull/7" });
+  const repo = { full_name: state.repo };
+  const pull = {
+    html_url: "https://github.com/synthetic/catalog/pull/7",
+    base: { repo, ref: state.mismatch === "base" ? "other" : "main", sha: state.commit },
+    head: { repo, ref: state.head ?? payload?.head, sha: state.mismatch === "head" ? "other" : state.head ? "accepted" : "synthetic-sha" },
+  };
+  if (relative.startsWith("/pulls?")) return reply(state.head ? [pull] : []);
+  if (relative === "/pulls") return reply(pull);
   throw new Error("Unexpected path " + path);
 }

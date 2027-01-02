@@ -9,7 +9,8 @@ The app bundles [version 1](../catalog/bundle.json), validated by the
 ## Record and dependency versions
 
 - Use stable lowercase IDs and positive integer revisions. References name
-  both the ID and version. A question has a stable UUID for practice routing.
+  both the ID and version. Revisions can skip numbers. A question has a
+  stable UUID for practice routing.
 - Bundle entities include companies, shared role families, question types,
   formats, questions, rubrics, and role-specific interview processes.
 - Each record identifies the source category, a public HTTP or HTTPS reference,
@@ -65,7 +66,9 @@ role process, question, and rubric forms take `companies`, `processes`,
 public issue preview before submitting. Contributors can follow validation
 and discussion on the issue.
 
-The workflow validates submitted JSON, sources, and dependencies. It flags
+The workflow combines the bundled seed with [staged records](../catalog/staging.json)
+at the default branch tip. It validates submitted JSON, sources, and exact
+dependencies, including after removing revisions marked for takedown. It flags
 potential duplicates based on matching question titles or prompts and
 question type names. Check source rights and near-duplicates during review.
 For a type with its first question, merge a general rubric for that type
@@ -82,17 +85,21 @@ node scripts/catalog.ts accept ISSUE_NUMBER APPROVAL
 
 Copy the approval value from the preview. The command checks the authenticated
 account's repository role and binds approval to this issue, its title and
-body, and the current default-branch catalog. An intervening edit or catalog
-change requires another preview. Successful acceptance creates a branch and
-linked PR from the accepted payload. Subsequent issue edits are flagged in
-the issue and leave the accepted branch intact. If a new revision supersedes
+body, default branch tip, and prepared staging file. An intervening edit or
+branch advance requires another preview. Acceptance opens a linked PR that
+changes only staging. Merging leaves the app's bundled seed and the published
+catalog unchanged. Retries check the entire tree, its sole parent, and the
+PR base and head. Subsequent edits are flagged even on closed issues and
+leave the accepted branch intact. If a new revision supersedes
 the PR, close it before accepting the replacement. Review and merge the PR
 through the repository's normal checks.
 
 ## Preview and publish a batch
 
-Choose a full commit SHA on the default branch at or after the last published
-catalog commit. Preview lists every new record through that commit alongside
+Choose a full SHA on the default branch's first-parent history at or after
+the last published catalog commit. Select the merge commit for a merged PR.
+Publication combines the seed and staged records at that SHA. Preview lists
+every new record through that commit alongside
 all current dispositions and individually restored entries. Only a repository
 maintainer or admin can publish with the matching approval:
 

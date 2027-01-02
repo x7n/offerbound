@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import { catalog, key, latest, normalize, type Bundle } from "./contract.ts";
+import { catalog, key, latest, normalize, staging, type Bundle } from "./contract.ts";
 
 const forms = {
   "Catalog company": ["companies"],
@@ -17,7 +17,17 @@ export const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
 
 type Issue = { title: string; body: string | null };
 
-export function contribution(issue: Issue, base: Bundle, target: string) {
+type Records = z.infer<typeof staging>;
+
+export function appendRecords(base: Records, added: Records) {
+  return staging.parse(Object.fromEntries(collections.map(name => [name, [...base[name], ...added[name]]])));
+}
+
+export function compose(seed: Bundle, staged: Records) {
+  return catalog.parse({ ...seed, ...appendRecords(seed, staged) });
+}
+
+export function contribution(issue: Issue, base: Bundle, policy: Dispositions) {
   const body = issue.body?.replace(/\r\n/g, "\n") ?? "";
   const match = body.match(/^### (Catalog [^\n]+)\n\n```json\n([\s\S]*?)\n```\s*$/);
   if (!match || !Object.hasOwn(forms, match[1])) throw new Error("Use a catalog issue form with a single JSON payload.");
@@ -31,34 +41,19 @@ export function contribution(issue: Issue, base: Bundle, target: string) {
     throw new Error("Include nonempty record arrays for this form's collections.");
   }
 
-  const combined: Record<string, unknown> = { ...base };
-  for (const name of collections) {
-    if (Array.isArray(patch[name])) combined[name] = [...base[name], ...patch[name]];
-  }
-  const bundle = catalog.parse(combined);
-  const added = Object.fromEntries(collections.filter(name => Object.hasOwn(patch, name))
-    .map(name => [name, bundle[name].slice(base[name].length)]));
+  const added = staging.parse(Object.fromEntries(collections.map(name => [name, patch[name] ?? []])));
+  const bundle = compose(base, added);
+  effectiveBundle(bundle, policy, recordMap(base));
   const warnings: string[] = [];
   const formats: Bundle["formats"] = [];
-  for (const name of collections) {
-    const newRows = bundle[name].slice(base[name].length);
-    const versions = new Map<string, number>();
-    for (const row of base[name]) versions.set(row.id, Math.max(row.version, versions.get(row.id) ?? 0));
-    for (const row of [...newRows].sort((a, b) => a.version - b.version)) {
-      if (row.version !== (versions.get(row.id) ?? 0) + 1) {
-        throw new Error(`${name}/${key(row)} must use the next revision.`);
-      }
-      versions.set(row.id, row.version);
-    }
-  }
-  for (const type of bundle.types.slice(base.types.length)) {
+  for (const type of added.types) {
     if (latest(bundle.types).some(other => other.id !== type.id &&
       normalize(other.name) === normalize(type.name))) {
       warnings.push(`Possible duplicate question type for ${key(type)}.`);
     }
   }
   const questions = latest(bundle.questions);
-  for (const q of bundle.questions.slice(base.questions.length)) {
+  for (const q of added.questions) {
     if (questions.some(other => other.id !== q.id &&
       (normalize(other.title) === normalize(q.title) || normalize(other.prompt) === normalize(q.prompt)))) {
       warnings.push(`Possible duplicate question for ${key(q)}.`);
@@ -66,7 +61,7 @@ export function contribution(issue: Issue, base: Bundle, target: string) {
     const format = bundle.formats.find(f => key(f) === key(q.format))!;
     if (!formats.includes(format)) formats.push(format);
   }
-  for (const format of bundle.formats.slice(base.formats.length)) {
+  for (const format of added.formats) {
     if (!formats.includes(format)) formats.push(format);
   }
   const preview = formats.map(format => ({
@@ -83,8 +78,7 @@ export function contribution(issue: Issue, base: Bundle, target: string) {
       })),
     })),
   }));
-  return { bundle, added, preview, warnings, issueRevision: digest(json(issue)),
-    approval: digest(json({ target, issue, base })) };
+  return { added, preview, warnings, issueRevision: digest(json(issue)) };
 }
 
 const collection = z.enum(collections);
@@ -118,6 +112,21 @@ function recordMap(bundle: Bundle) {
   );
 }
 
+function effectiveBundle(source: Bundle, policy: Dispositions, records: ReturnType<typeof recordMap>) {
+  const retired = policy.retirements.map(row => `${row.collection}/${row.id}`);
+  const removed = policy.takedowns.map(row => `${row.collection}/${key(row)}`);
+  const identities = new Set([...records.keys()].map(name => name.split("@")[0]));
+  if (new Set(retired).size !== retired.length || retired.some(name => !identities.has(name)) ||
+      new Set(removed).size !== removed.length || removed.some(name => !records.has(name))) {
+    throw new Error("Disposition entries must be unique and refer to catalog records.");
+  }
+  const output: Record<string, unknown> = { ...source };
+  for (const name of collections) {
+    output[name] = source[name].filter(row => !removed.includes(`${name}/${key(row)}`));
+  }
+  return { bundle: catalog.parse(output), retired, removed };
+}
+
 export function prepareRelease({
   repository, commit, source, policy, previous,
 }: {
@@ -129,13 +138,7 @@ export function prepareRelease({
   for (const [name, row] of prior ?? []) {
     if (json(row) !== json(records.get(name))) throw new Error(`Published record changed or disappeared: ${name}.`);
   }
-  const retired = policy.retirements.map(row => `${row.collection}/${row.id}`);
-  const removed = policy.takedowns.map(row => `${row.collection}/${key(row)}`);
-  const identities = new Set([...records.keys()].map(name => name.split("@")[0]));
-  if (new Set(retired).size !== retired.length || retired.some(name => !identities.has(name)) ||
-      new Set(removed).size !== removed.length || removed.some(name => !records.has(name))) {
-    throw new Error("Disposition entries must be unique and refer to catalog records.");
-  }
+  const { bundle: effective, retired, removed } = effectiveBundle(source, policy, records);
   for (const row of previous?.policy.takedowns ?? []) {
     if (!removed.includes(`${row.collection}/${key(row)}`)) {
       throw new Error("Keep published takedowns so older clients can reconcile them.");
@@ -147,11 +150,7 @@ export function prepareRelease({
   }
   const version = previous ? previous.version + 1 : source.version;
   const tag = `catalog-v${version}`;
-  const output: Record<string, unknown> = { ...source, version };
-  for (const name of collections) {
-    output[name] = source[name].filter(row => !removed.includes(`${name}/${key(row)}`));
-  }
-  const bundle = json(catalog.parse(output));
+  const bundle = json({ ...effective, version });
   const manifest = manifestSchema.parse({
     schemaVersion: 1, version, commit, tag,
     bundleUrl: `https://github.com/${repository}/releases/download/${tag}/catalog-bundle.json`,

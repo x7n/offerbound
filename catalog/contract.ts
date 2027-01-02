@@ -64,6 +64,7 @@ const bundle = z.strictObject({
   formats: z.array(format), questions: z.array(question), rubrics: z.array(rubric),
   processes: z.array(process),
 });
+export const staging = bundle.omit({ schemaVersion: true, version: true });
 type Ref = z.infer<typeof ref>;
 export type Bundle = z.infer<typeof bundle>;
 export const key = (r: Ref) => r.id + "@" + r.version;
