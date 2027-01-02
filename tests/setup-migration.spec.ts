@@ -281,6 +281,14 @@ test.describe("test-gated setup migration", () => {
       await restored.getByRole("button", { name: "Import targets" }).click();
       await expect(restored.getByLabel("Appearance")).toHaveValue("dark");
 
+      await expect(restored.getByText("Companion usage history was unavailable in the export.")).toBeVisible();
+      await expect(restored.getByLabel("Usage summary")).toHaveCount(0);
+      await expect(restored.getByText("No usage history")).toHaveCount(0);
+      await restored.getByRole("button", { name: "Show local usage" }).click();
+      await expect(restored.getByLabel("Usage summary")).toBeVisible();
+      await restored.getByRole("button", { name: "Show imported usage" }).click();
+      await expect(restored.getByLabel("Usage summary")).toHaveCount(0);
+
       // Simulate a renderer with an old projection after the durable generation changed.
       await restored.evaluate(key => {
         const read = Storage.prototype.getItem;

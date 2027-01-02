@@ -239,6 +239,8 @@ export function Controls({ company, update, plan }: Context) {
   const [error, setError] = useState("");
   const roles = company.roles.filter((r) => r.watch);
   const followed = roles.length > 0;
+  const firstImportedWatch = !!plan.companionHistory && !plan.monitor;
+  const canStart = followed && (firstImportedWatch || Array.isArray(reports));
   const report = Array.isArray(reports)
     ? reports.find((r) => r.id === company.id)
     : undefined;
@@ -343,6 +345,7 @@ export function Controls({ company, update, plan }: Context) {
         <form
           onSubmit={async (e) => {
             e.preventDefault();
+            if (!canStart) return;
             const data = new FormData(e.currentTarget);
             const board = boardFromUrl(String(data.get("board")));
             if (!board)
@@ -360,7 +363,7 @@ export function Controls({ company, update, plan }: Context) {
               },
             });
             try {
-              if (plan.companionHistory && !plan.monitor) {
+              if (firstImportedWatch) {
                 if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
                   return setError("Start the local service to enable monitoring.");
                 const response = await fetch("/local-watches", {
@@ -396,7 +399,7 @@ export function Controls({ company, update, plan }: Context) {
             goes to Greenhouse.
           </p>
           {error && <p role="alert">{error}</p>}
-          <button disabled={!followed || (!plan.companionHistory && !Array.isArray(reports))}>
+          <button disabled={!canStart}>
             Start watch
           </button>
         </form>

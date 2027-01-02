@@ -253,7 +253,7 @@ export function AgentUsage({ plan, children }: { plan: Plan; children: ReactNode
     period === "previous" ? { first: previousEnd.slice(0, 8) + "01", last: previousEnd } :
       { first: shiftDay(today, 1 - Number(period)), last: today };
   const entries = useMemo(() => {
-    if (imported) return imported.status === "available" ? imported.usage.requests : [];
+    if (imported) return imported.status === "available" ? imported.usage.requests : undefined;
     if (!records) return;
     const cutoff = Number(localStorage.getItem(receiptCutoffKey));
     const receipts = savedUsage(plan, records.resumes ?? []).filter(row => row.time >= cutoff);
@@ -328,7 +328,9 @@ export function AgentUsage({ plan, children }: { plan: Plan; children: ReactNode
         <button>Apply</button>
       </form>}
       <div role="status">
-        {!data ? <p>Reading recorded usage…</p> : <>
+        {imported?.status === "unavailable" ? (
+          <p className="usage-muted">Companion usage history was unavailable in the export.</p>
+        ) : !data ? <p>Reading recorded usage…</p> : <>
           <dl className="usage-summary" aria-label="Usage summary">
             <div><dt>Estimated spend</dt><dd>{money(data.spend)}</dd>
               <small>{data.incomplete && data.spend !== undefined ? "Known costs only" : "USD"}</small></div>
@@ -338,7 +340,6 @@ export function AgentUsage({ plan, children }: { plan: Plan; children: ReactNode
           </dl>
           {!!data.incomplete && <p className="usage-incomplete">{number.format(data.incomplete)} of {number.format(data.count)} AI calls have unknown costs.</p>}
           {imported?.status === "available" && <p className="usage-muted">Companion coverage began {shortDay(localDay(imported.usage.since), true)}.</p>}
-          {imported?.status === "unavailable" && <p className="usage-muted">Companion usage history was unavailable in the export.</p>}
           {!imported && !records?.log && <p className="usage-muted">Showing saved receipts only. The full usage log needs <code>npm run local</code>.</p>}
           {!imported && !records?.resumes && <p className="usage-muted">Could not read earlier resume evaluations.</p>}
         </>}

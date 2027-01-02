@@ -101,20 +101,20 @@ export function targetRecords(plan: Plan) {
   return validated(data);
 }
 
-export async function makeArchive(input: Records, setup?: Setup) {
+export async function makeArchive(input: Records, setup: Setup) {
   const data = validated(input);
   const files = new Map<string, Uint8Array>();
-  const rows = setup ? { ...data, setup: [validateSetup(setup, restoreTargets(data))] } : data;
-  const declarations = await Promise.all((setup ? allCollections : collections).map(async collection => {
+  const rows = { ...data, setup: [validateSetup(setup, restoreTargets(data))] };
+  const declarations = await Promise.all(allCollections.map(async collection => {
     const path = `records/${collection}.json`;
-    const records = collection === "setup" ? ("setup" in rows ? rows.setup : []) : rows[collection];
+    const records = rows[collection];
     const bytes = encoder.encode(JSON.stringify(records));
     if (bytes.length > entryLimit) throw Error();
     files.set(path, bytes);
     return { collection, path, count: records.length, bytes: bytes.length, sha256: await digest(bytes) };
   }));
   const header = manifest.parse({
-    format, version: 1, scope: setup ? "target-setup-slice" : "target-slice", createdAt: new Date().toISOString(),
+    format, version: 1, scope: "target-setup-slice", createdAt: new Date().toISOString(),
     exportId: crypto.randomUUID(), producerVersion, attachments: [], records: declarations,
   });
   files.set("manifest.json", encoder.encode(JSON.stringify(header)));
