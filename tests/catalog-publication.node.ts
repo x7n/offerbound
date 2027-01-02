@@ -190,28 +190,40 @@ test("CLI checks maintainer permission, binds approval, flags edits and publishe
     const files = writes[0].payload!.tree!;
     assert.deepEqual(files.map(file => file.path), ["catalog/staging.json"]);
     assert.deepEqual(JSON.parse(files[0].content), { ...staged, companies: [company] });
-    assert.match(writes[3].payload!.body!, /Closes #42/);
-    assert.match(writes[3].payload!.body!, new RegExp(revision));
+    const body = `Closes #42\n\nAccepted issue revision: \`${revision}\`\n\nApproval: \`${approval}\``;
+    assert.equal(writes[3].payload!.body, body);
 
     configure("maintain", true, { closed: true, staged: JSON.parse(files[0].content) });
     assert.match(run("accept", "42", editedPreview.approval).stderr, /open contribution issue/);
     assert.equal(run("validate-event", "42").status, 0);
     const afterEdit = trace().filter(call => call.payload).slice(writes.length);
-    assert.equal(afterEdit.length, 1);
+    assert.equal(afterEdit.length, 2);
     assert.match(afterEdit[0].payload!.body!, /earlier approval applies only to its original revision and PR payload/);
 
     configure("maintain", false, { closed: true, issue: { ...original, body: "Another edit" } });
     assert.equal(run("validate-event", "42").status, 0);
-    assert.match(trace().at(-1)!.payload!.body!, /issue was edited/);
+    assert.match(trace().filter(call => call.payload).at(-2)!.payload!.body!, /issue was edited/);
+    assert.match(trace().at(-1)!.payload!.body!, /validation failed/);
+
+    configure("maintain", true, { manifest: {} });
+    const beforeOutage = trace().length;
+    assert.notEqual(run("validate-event", "42").status, 0);
+    const outage = trace().slice(beforeOutage);
+    assert.match(outage[1].payload!.body!, /issue was edited/);
+    assert.equal(outage.filter(call => call.payload).length, 1);
+    assert.match(outage.at(-1)!.path, /manifest.json/);
 
     const head = "catalog/issue-42-" + approval;
-    for (const mismatch of ["tree", "parent", "base", "head", "none"]) {
-      configure("maintain", false, { head, mismatch });
+    for (const mismatch of ["tree", "parent", "base", "head", "body", "none"]) {
+      configure("maintain", false, { head, mismatch, body: mismatch === "body" ? body.replace("#42", "#43") : body });
       const retry = run("accept", "42", approval);
       if (mismatch === "none") assert.equal(retry.status, 0, retry.stderr);
       else assert.match(retry.stderr, /differs from the reviewed/);
     }
-    const snapshot = { staged: JSON.parse(files[0].content) };
+    const snapshot = {
+      staged: JSON.parse(files[0].content),
+      base: { ...base, questions: [{ ...base.questions[0], title: "Bridge \uFFFD" }] },
+    };
     configure("maintain", false, snapshot);
     const releasePreview = run("preview-release", commit);
     assert.equal(releasePreview.status, 0, releasePreview.stderr);
@@ -244,7 +256,17 @@ test("CLI checks maintainer permission, binds approval, flags edits and publishe
     const failedWrites = trace().slice(beforeFailure).filter(call => call.payload);
     assert.deepEqual(failedWrites.map(call => call.payload?.ref), ["refs/tags/catalog-v2"]);
 
+    const asset = readFileSync(tracePath + ".asset");
+    const offset = asset.indexOf("\uFFFD");
+    assert.ok(offset >= 0);
+    const damaged = Buffer.concat([asset.subarray(0, offset), Buffer.from([0xff]), asset.subarray(offset + 3)]);
+    assert.equal(damaged.toString(), asset.toString());
+    writeFileSync(tracePath + ".asset", damaged);
     configure("maintain", false, { ...snapshot, existingTag: "catalog-v2" });
+    const beforeRetry = trace().length;
+    assert.match(run("publish", commit, releaseApproval).stderr, /asset differs/);
+    assert.equal(trace().slice(beforeRetry).some(call => call.payload), false);
+    writeFileSync(tracePath + ".asset", asset);
     const published = run("publish", commit, releaseApproval);
     assert.equal(published.status, 0, published.stderr);
     assert.match(published.stdout, /catalog-updates\/manifest\.json/);
@@ -340,6 +362,7 @@ function fakeGitHub() {
   const repo = { full_name: state.repo };
   const pull = {
     html_url: "https://github.com/synthetic/catalog/pull/7",
+    body: state.head ? state.body : payload?.body,
     base: { repo, ref: state.mismatch === "base" ? "other" : "main", sha: state.commit },
     head: { repo, ref: state.head ?? payload?.head, sha: state.mismatch === "head" ? "other" : state.head ? "accepted" : "synthetic-sha" },
   };

@@ -15,26 +15,27 @@ const manifestFile = "manifest.json";
 function gh(args: string[], input?: unknown, missing = false) {
   const result = spawnSync("gh", args, {
     input: input === undefined ? undefined : JSON.stringify(input),
-    encoding: "utf8", maxBuffer: 20 * 1024 * 1024,
+    maxBuffer: 20 * 1024 * 1024,
   });
-  if (missing && /\(HTTP 404\)/.test(result.stderr ?? "")) return undefined;
-  if (result.status !== 0) throw new Error(result.stderr?.trim() || result.error?.message || "GitHub CLI failed.");
-  return result.stdout as string;
+  const stderr = result.stderr?.toString().trim();
+  if (missing && /\(HTTP 404\)/.test(stderr ?? "")) return undefined;
+  if (result.status !== 0) throw new Error(stderr || result.error?.message || "GitHub CLI failed.");
+  return result.stdout;
 }
 
 function api<T>(path: string, input?: unknown, method = "POST"): T {
   const output = gh(["api", path, ...(input === undefined ? [] : ["--method", method, "--input", "-"])], input);
-  return JSON.parse(output!) as T;
+  return JSON.parse(output!.toString()) as T;
 }
 
 type Ref = { object: { sha: string } };
 function ref(name: string) {
   const output = gh(["api", `${repo}/git/ref/${name}`], undefined, true);
-  return output && (JSON.parse(output) as Ref).object.sha;
+  return output && (JSON.parse(output.toString()) as Ref).object.sha;
 }
 
 function read(path: string, at: string): unknown {
-  return JSON.parse(gh(["api", `${repo}/contents/${path}?ref=${at}`, "-H", "Accept: application/vnd.github.raw+json"])!);
+  return JSON.parse(gh(["api", `${repo}/contents/${path}?ref=${at}`, "-H", "Accept: application/vnd.github.raw+json"])!.toString());
 }
 
 function requireMaintainer() {
@@ -83,19 +84,20 @@ function inspectIssue(operation: string, number: string, approval?: string) {
     if (operation === "validate-event") return;
     throw new Error("An open contribution issue is required.");
   }
+  if (operation === "validate-event" && process.env.ISSUE_ACTION === "edited") {
+    comment(number, "The issue was edited. Any earlier approval applies only to its original revision and PR payload.");
+  }
   const branch = defaultBranch();
   const { source, staged, policy } = sourceAt(branch.tip);
+  const { previous } = publishedCatalog();
   const revision = { title: issue.title, body: issue.body };
-  const editNotice = process.env.ISSUE_ACTION === "edited"
-    ? "\n\nThe issue was edited. Any earlier approval applies only to its original revision and PR payload."
-    : "";
   let proposed;
   try {
-    proposed = contribution(revision, source, policy, publishedCatalog().previous);
+    proposed = contribution(revision, source, policy, previous);
   } catch (error) {
     if (operation !== "validate-event") throw error;
     comment(number,
-      "Catalog validation failed. Check JSON, sources, and exact dependency revisions against the catalog contract." + editNotice);
+      "Catalog validation failed. Check JSON, sources, and exact dependency revisions against the catalog contract.");
     return;
   }
   if (operation === "validate-event") {
@@ -104,7 +106,7 @@ function inspectIssue(operation: string, number: string, approval?: string) {
       ...proposed.warnings,
       `Revision: \`${proposed.issueRevision}\``,
       "An issue edit never updates a previously accepted PR. Preview the current revision before acceptance.",
-    ].join("\n\n") + editNotice);
+    ].join("\n\n"));
     return;
   }
 
@@ -130,17 +132,18 @@ function inspectIssue(operation: string, number: string, approval?: string) {
     createRef(`heads/${head}`, commit);
   }
   type Side = { ref: string; sha: string; repo: { full_name: string } };
-  type Pull = { html_url: string; base: Side; head: Side };
+  type Pull = { html_url: string; body: string | null; base: Side; head: Side };
   const open = api<Pull[]>(
     `${repo}/pulls?state=open&head=${encodeURIComponent(`${repository.split("/")[0]}:${head}`)}`,
   );
+  const body = `Closes #${number}\n\nAccepted issue revision: \`${proposed.issueRevision}\`\n\nApproval: \`${approval}\``;
   const pull = open[0] ?? api<Pull>(`${repo}/pulls`, {
     head, base: branch.name, title: `Accept catalog contribution #${number}`,
-    body: `Closes #${number}\n\nAccepted issue revision: \`${proposed.issueRevision}\`\n\nApproval: \`${approval}\``,
+    body,
   });
-  if (pull.base.repo.full_name !== repository || pull.base.ref !== branch.name || pull.base.sha !== branch.tip ||
+  if (pull.body !== body || pull.base.repo.full_name !== repository || pull.base.ref !== branch.name || pull.base.sha !== branch.tip ||
       pull.head.repo.full_name !== repository || pull.head.ref !== head || pull.head.sha !== commit) {
-    throw new Error("The pull request differs from the reviewed branches.");
+    throw new Error("The pull request differs from the reviewed approval or branches.");
   }
   console.log(pull.html_url);
 }
@@ -198,7 +201,7 @@ function release(operation: string, commit: string, approval?: string) {
     writeFileSync(asset, candidate.bundle);
     const existingRelease = gh(["api", `${repo}/releases/tags/${tag}`], undefined, true);
     if (existingRelease) {
-      const { draft } = JSON.parse(existingRelease) as { draft: boolean };
+      const { draft } = JSON.parse(existingRelease.toString()) as { draft: boolean };
       if (draft) throw new Error("Finish or remove the incomplete draft release before retrying.");
     } else {
       gh(["release", "create", tag, asset, "--repo", repository, "--verify-tag", "--latest=false",

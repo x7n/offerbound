@@ -10,9 +10,10 @@ const forms = {
   "Catalog rubric": ["rubrics"],
 } as const;
 
-const collections = ["companies", "families", "types", "formats", "questions", "rubrics", "processes"] as const;
+const collection = staging.keyof();
+const collections = collection.options;
 
-export const digest = (value: string) => createHash("sha256").update(value).digest("hex");
+export const digest = (value: string | Uint8Array) => createHash("sha256").update(value).digest("hex");
 export const json = (value: unknown) => JSON.stringify(value, null, 2) + "\n";
 
 type Issue = { title: string; body: string | null };
@@ -80,7 +81,6 @@ export function contribution(issue: Issue, base: Bundle, policy: Dispositions, p
   return { added, preview, warnings, issueRevision: digest(json(issue)) };
 }
 
-const collection = z.enum(collections);
 const sha = z.string().regex(/^[a-f0-9]{40}$/);
 const fingerprint = z.string().regex(/^[a-f0-9]{64}$/);
 const retirement = z.strictObject({ collection, id });
