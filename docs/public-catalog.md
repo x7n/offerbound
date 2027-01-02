@@ -59,21 +59,22 @@ and starter links continue to use their own formats.
 
 Sign in to GitHub and choose one of the five [catalog issue forms][forms].
 Use the record shape in [the bundle](../catalog/bundle.json). Enter a JSON
-object with one or more arrays under the form's collection keys. The company,
-role process, question, and rubric forms take `companies`, `processes`,
-`questions`, and `rubrics` respectively. The type and format form takes
-`types`, `formats`, or both. Include exact dependency revisions. Review the
-public issue preview before submitting. Contributors can follow validation
-and discussion on the issue.
+object with one or more nonempty arrays under the form's collection keys.
+The company, role process, question, and rubric forms take `companies`,
+`processes`, `questions`, and `rubrics` respectively. The type and format
+form takes `types`, `formats`, or both. Include exact dependency revisions.
+Review the public issue preview before submitting. Contributors can follow
+validation and discussion on the issue.
 
-The workflow combines the bundled seed with [staged records](../catalog/staging.json)
-at the default branch tip. It validates submitted JSON, sources, and exact
+At the default branch tip, the workflow combines the bundled seed with
+[staged records](../catalog/staging.json). It validates JSON, sources, and exact
 dependencies after applying takedowns. Intake and publication both reject
 policies that omit any previously published takedown. Validation flags
 potential duplicates by comparing question titles, prompts, and type names
 against the latest remaining revisions. It flags a format if any surviving
-revision under another ID matches its exact type revision and ordered steps, including sections,
-fields, and choices. Check source rights and near-duplicates during review.
+revision under another ID matches its exact type revision and ordered steps,
+including sections, fields, and choices. Check source rights and
+near-duplicates during review.
 For a type with its first question, merge a general rubric for that type
 before proposing the question.
 
@@ -92,8 +93,10 @@ body, default branch tip, and prepared staging file. An intervening edit or
 branch advance requires another preview. Acceptance opens a linked PR that
 changes only staging. Merging leaves the app's bundled seed and the published
 catalog unchanged. Retries check the entire tree, its sole parent, and the
-PR base and head. Subsequent edits are flagged even on closed issues and
-leave the accepted branch intact. If a new revision supersedes
+PR base, head, and exact description. Keep the generated issue link,
+revision, and approval intact. The workflow flags edits even on closed
+issues when the current or previous body begins with a catalog form
+heading. Edits leave the accepted branch intact. If a new revision supersedes
 the PR, close it before accepting the replacement. Review and merge the PR
 through the repository's normal checks.
 
@@ -102,8 +105,8 @@ through the repository's normal checks.
 Choose a full SHA on the default branch's first-parent history at or after
 the last published catalog commit. Select the merge commit for a merged PR.
 Publication combines the seed and staged records at that SHA. Preview lists
-every new record through that commit alongside
-all current dispositions and individually restored entries. Only a repository
+new revisions that survive takedowns, all current dispositions, and restored
+entries with at least one surviving revision. Only a repository
 maintainer or admin can preview or publish. Use the same GitHub account
 for both commands. Approval binds the manifest to the reviewer’s GitHub
 user ID.
@@ -140,10 +143,11 @@ collection and stable ID. It tells clients to stop offering new practice
 while leaving existing history available. Remove that individual retirement
 to restore it in a corrective release. A takedown names a collection, ID, and
 exact revision. The full release bundle omits it, and every subsequent
-manifest retains the takedown for background checks. Correct or take down
-dependent records in the same batch when removing their dependency would
-invalidate the bundle. Review all affected revisions when the same material
-appears more than once.
+manifest retains the takedown for background checks. Keep the original
+records in the source. Take down every revision that would have a broken
+dependency in the same batch. Adding a corrected revision alone leaves
+the older reference in place. Review all affected revisions when the same
+material appears more than once.
 
 Client refresh and takedown reconciliation are tracked by [#124][refresh].
 Contributor entry points and notifications are tracked by [#123][intake]
