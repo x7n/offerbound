@@ -44,6 +44,10 @@ function updatesInPlace({ pathname, query }: NextRouter) {
     !["question", "answer", "draft", "submission"].some(key => key in query));
 }
 
+function editorKey(router: NextRouter) {
+  return updatesInPlace(router) ? router.pathname : router.asPath.split("#", 1)[0];
+}
+
 export default function App({ Component, pageProps }: AppProps) {
   const router = useRouter();
   useHistoryIndex();
@@ -84,9 +88,12 @@ export default function App({ Component, pageProps }: AppProps) {
   // Keep one editor in memory during a Settings visit. Its query must stay
   // intact while hidden. Keep effects mounted so returning cannot replay a scan.
   const settings = router.pathname === "/agents";
-  const [editor, setEditor] = useState({ Component, router });
+  const [editor, setEditor] = useState({ Component, router, independent: false });
   if (!settings && (editor.router !== router || editor.Component !== Component))
-    setEditor({ Component, router });
+    setEditor({
+      Component, router,
+      independent: editor.independent && editorKey(editor.router) === editorKey(router),
+    });
   const Editor = editor.Component;
   const pageKey = updatesInPlace(router) ? router.pathname : router.asPath;
   const previousPath = useRef<string | null>(null);
@@ -198,9 +205,13 @@ export default function App({ Component, pageProps }: AppProps) {
               <div hidden={settings} inert={settings} style={{ display: settings ? "none" : "contents" }}>
                 <RouterContext.Provider value={editor.router}>
                   <Editor
-                    key={updatesInPlace(editor.router) ? editor.router.pathname : editor.router.asPath.split("#", 1)[0]}
+                    key={editorKey(editor.router)}
                     {...(editor.router.pathname === "/targets" && { filters, setFilters })}
                     {...workspace}
+                    {...(editor.router.pathname === "/practice" && {
+                      independent: editor.independent,
+                      onIndependent: () => setEditor({ ...editor, independent: true }),
+                    })}
                     {...(editor.router.pathname === "/assess" && { agent, showStatus: !settings })}
                     clearStatus={() => {
                       setStatus(null);
@@ -223,7 +234,7 @@ export default function App({ Component, pageProps }: AppProps) {
         )}
       </main>
       {ready && active && <FloatingBot
-        context={currentChatContext(workspace.plan, router, section)}
+        context={currentChatContext(workspace.plan, router, section, editor.independent)}
         pageKey={router.asPath}
         model={defaultModel(workspace.plan)}
       />}

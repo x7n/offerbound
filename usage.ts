@@ -2,7 +2,7 @@ import { z } from "zod";
 import { providers, usage, type Receipt } from "./agents";
 import { chatQuestionType } from "./floating/protocol";
 import type { Plan } from "./plan";
-import { estimate, tokens } from "./prices";
+import { estimate, reportedInput, tokens } from "./prices";
 
 // Unknown names from a newer log still get a row under their stored name.
 export const features: Record<string, string> = {
@@ -83,18 +83,11 @@ function sumKnown(values: (number | undefined)[]) {
   return values.length && !known.length ? undefined : known.reduce((sum, value) => sum + value, 0);
 }
 
-function reportedInput({ provider, usage }: Entry) {
-  if (provider === "codex") return usage.input;
-  const { input, cacheRead, cacheWrite } = usage;
-  if (provider === "claude" && input !== undefined && cacheRead !== undefined && cacheWrite !== undefined)
-    return input + cacheRead + cacheWrite;
-}
-
 function summarize(entries: Entry[]) {
   return {
     spend: sumKnown(entries.map(e => e.cost)),
     tokens: sumKnown(entries.map(e => tokens(e.provider, e.usage))),
-    input: sumKnown(entries.map(e => e.feature === "floating" ? reportedInput(e) : e.usage.input)),
+    input: sumKnown(entries.map(e => e.feature === "floating" ? reportedInput(e.provider, e.usage) : e.usage.input)),
     output: sumKnown(entries.map(e => e.usage.output)),
     count: entries.length,
     incomplete: entries.filter(e => e.cost === undefined).length,
@@ -102,11 +95,16 @@ function summarize(entries: Entry[]) {
 }
 
 function chatTotals(entries: Entry[]) {
+  const inputs = entries.map(({ provider, usage }) => {
+    const input = reportedInput(provider, usage);
+    const cached = usage.cacheRead;
+    return { input, cached: input !== undefined && cached !== undefined && cached <= input ? cached : undefined };
+  });
   return {
     count: entries.length,
-    input: sumKnown(entries.map(reportedInput)),
+    input: sumKnown(inputs.map(e => e.input)),
     output: sumKnown(entries.map(e => e.usage.output)),
-    cached: sumKnown(entries.map(e => e.usage.cacheRead)),
+    cached: sumKnown(inputs.map(e => e.cached)),
   };
 }
 

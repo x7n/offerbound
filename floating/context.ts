@@ -3,14 +3,15 @@ import { questionBank } from "../interviews";
 import { questions, type Plan } from "../plan";
 import type { ChatContext } from "./protocol";
 
-export function currentChatContext(plan: Plan, { pathname, query, asPath }: NextRouter, section?: string): ChatContext {
+export function currentChatContext(plan: Plan, { pathname, query, asPath }: NextRouter, section?: string, independent = false): ChatContext {
   const resume = pathname === "/experience";
   const starter = pathname === "/practice" && questions.find(q => q.id === query.question);
   const attempt = pathname === "/assess" ? plan.attempts.find(a => a.id === query.id) : undefined;
-  const selected = starter && !query.independent && query.company === undefined;
+  const unassigned = query.independent || (starter && independent);
+  const selected = starter && !unassigned && query.company === undefined;
   const roleId = query.answerRole ?? query.role ?? attempt?.role ?? (selected ? plan.selectedRole : undefined);
-  const companyId = query.independent ? undefined : query.company ?? attempt?.company ?? (selected ? plan.selected : undefined);
-  const company = plan.companies.find(c => c.id === companyId ||
+  const companyId = query.company ?? attempt?.company ?? (selected ? plan.selected : undefined);
+  const company = unassigned ? undefined : plan.companies.find(c => c.id === companyId ||
     (companyId === undefined && !!roleId && c.roles.some(r => r.id === roleId)));
   const opening = company?.openings?.find(o => o.id === query.fromOpening ||
     (query.view === "Openings" && asPath.endsWith("#opening-" + o.id)));

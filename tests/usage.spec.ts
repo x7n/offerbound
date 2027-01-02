@@ -7,6 +7,7 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Page } from "@playwright/test";
 import type { Receipt } from "../agents";
 import { estimate, rates, tokens } from "../prices";
+import { report } from "../usage";
 import { expectControlEdge } from "./controlEdge";
 
 const sol = "gpt-6.2-sol";
@@ -65,6 +66,20 @@ test("token totals follow each agent's cache accounting and never guess", () => 
   expect(tokens("codex", { input: 1000 })).toBeUndefined();
   expect(tokens("claude", { input: 1000, output: 200 })).toBeUndefined();
   expect(tokens("other", counts)).toBeUndefined();
+});
+
+test("Floating Bot counts only cache reads backed by the same request’s input", () => {
+  const day = "2026-12-31";
+  const entries = [
+    row(day, "floating", "claude", sonnet, { input: 5, cacheRead: 40, output: 3 }),
+    row(day, "floating", "codex", sol, { input: 10, cacheRead: 0, output: 2 }),
+    row(day, "floating", "codex", sol, { input: 4, cacheRead: 5 }),
+  ];
+  const result = report(entries, day, day, "feature");
+  const totals = { count: 3, input: 14, cached: 0, output: 5 };
+  expect(result.floating).toMatchObject({ ...totals, companies: [totals], questions: [totals] });
+  expect(result).toMatchObject({ input: 14, tokens: 12, days: [{ input: 14 }], groups: [{ input: 14 }] });
+  expect(report([entries[2]], day, day, "feature").floating.cached).toBeUndefined();
 });
 
 test("estimates use the reported cost or an exact dated price row", () => {
@@ -284,6 +299,35 @@ esac
   } finally {
     await stop();
   }
+});
+
+test("moving a starter draft to independent practice clears the company on send", async ({ page }) => {
+  const company = { id: crypto.randomUUID(), name: "Cedar Labs" };
+  await page.addInitScript(({ company, engine }) => {
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+      companies: [company], selected: company.id, attempts: [], connections: ["codex"], defaultProfile: "codex",
+      profiles: [{ id: "codex", provider: "codex", engine, name: "Codex" }],
+      tests: [{ id: crypto.randomUUID(), date: new Date().toISOString(), provider: "codex", engine,
+        outcome: "Completed", usage: {} }],
+    }));
+  }, { company, engine: sol });
+  await page.route("**/local-chat", route => route.fulfill({ json: {
+    feedback: { text: "Synthetic reply", rewrite: false, sources: [], searchUnavailable: false }, usage: {},
+  } }));
+  await page.goto("/practice?question=incident&company=" + company.id + "&role=" + crypto.randomUUID());
+  const draft = page.getByLabel("Your response");
+  await draft.fill("Pause rollout.");
+  await page.getByRole("button", { name: "Move draft to independent practice" }).click();
+  await expect(draft).toHaveValue("Pause rollout.");
+  await page.getByRole("button", { name: "Floating Bot", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Floating Bot" });
+  await panel.getByRole("textbox", { name: "Message" }).fill("Review my approach");
+  const sent = page.waitForRequest("**/local-chat");
+  await panel.getByRole("button", { name: "Send", exact: true }).click();
+  const { context } = (await sent).postDataJSON().chat;
+  expect(context.question).toMatchObject({ id: "incident", type: "Practice" });
+  expect(context).not.toHaveProperty("company");
+  expect(context).not.toHaveProperty("role");
 });
 
 test("Floating Bot usage shows Codex cached input as a subset", async ({ page }) => {

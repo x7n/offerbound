@@ -14,7 +14,11 @@ import {
   type TargetNavigation,
 } from "../readiness";
 
-type Props = TargetNavigation & { onSaved: (message: string, pendingNavigation: boolean) => void };
+type Props = TargetNavigation & {
+  onSaved: (message: string, pendingNavigation: boolean) => void;
+  independent: boolean;
+  onIndependent: () => void;
+};
 
 export default function QuestionBank(props: Props) {
   const { query } = useRouter();
@@ -40,12 +44,13 @@ function Starter({
   save,
   onSaved,
   onSaveError,
+  independent,
+  onIndependent,
 }: Props) {
   const router = useRouter();
   const [error, setError] = useState("");
   const pending = useRef(false);
   const [saving, setSaving] = useState(false);
-  const [independent, setIndependent] = useState(false);
   const query = router.query;
   const selected = plan.companies.find((c) => c.id === plan.selected);
   const selectedRole = selected?.roles.find(r => r.id === plan.selectedRole);
@@ -169,7 +174,7 @@ function Starter({
             <button
               type="button"
               onClick={() => {
-                setIndependent(true);
+                onIndependent();
                 setError("");
               }}
             >
