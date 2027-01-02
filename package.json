@@ -11,6 +11,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "playwright test",
+    "test:catalog-publication": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/catalog-publication.node.ts",
     "local": "node --experimental-strip-types local/server.ts",
     "assets": "node assets.mjs && node resume/fonts.mjs",
     "predev": "npm run assets",

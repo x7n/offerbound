@@ -54,7 +54,87 @@ snapshot travels with the draft, submission, evaluations and local backup.
 Restarting a submission uses its saved version. Existing private practice
 and starter links continue to use their own formats.
 
-Publication, refresh, takedown reconciliation, and notifications are covered
-by [#122](https://github.com/x7n/offerbound/issues/122),
-[#124](https://github.com/x7n/offerbound/issues/124), and
-[#125](https://github.com/x7n/offerbound/issues/125).
+## Propose and review contributions
+
+Sign in to GitHub and choose one of the five [catalog issue forms][forms].
+Use the record shape in [the bundle](../catalog/bundle.json). Enter a JSON
+object with one or more arrays under the form's collection keys. The company,
+role process, question, and rubric forms take `companies`, `processes`,
+`questions`, and `rubrics` respectively. The type and format form takes
+`types`, `formats`, or both. Include exact dependency revisions. Review the
+public issue preview before submitting. Contributors can follow validation
+and discussion on the issue.
+
+The workflow validates submitted JSON, sources, and dependencies. It flags
+potential duplicates based on matching question titles or prompts and
+question type names. Check source rights and near-duplicates during review.
+For a type with its first question, merge a general rubric for that type
+before proposing the question.
+
+From a trusted checkout with Node 24, installed dependencies, and an
+authenticated GitHub CLI, a maintainer can review the exact records, validation
+warnings, and the ordered format steps, sections, inputs, and choices:
+
+```sh
+node scripts/catalog.ts preview-issue ISSUE_NUMBER
+node scripts/catalog.ts accept ISSUE_NUMBER APPROVAL
+```
+
+Copy the approval value from the preview. The command checks the authenticated
+account's repository role and binds approval to this issue, its title and
+body, and the current default-branch catalog. An intervening edit or catalog
+change requires another preview. Successful acceptance creates a branch and
+linked PR from the accepted payload. Subsequent issue edits are flagged in
+the issue and leave the accepted branch intact. If a new revision supersedes
+the PR, close it before accepting the replacement. Review and merge the PR
+through the repository's normal checks.
+
+## Preview and publish a batch
+
+Choose a full commit SHA on the default branch at or after the last published
+catalog commit. Preview lists every new record through that commit alongside
+all current dispositions and individually restored entries. Only a repository
+maintainer or admin can publish with the matching approval:
+
+```sh
+node scripts/catalog.ts preview-release DEFAULT_BRANCH_COMMIT
+node scripts/catalog.ts publish DEFAULT_BRANCH_COMMIT APPROVAL
+```
+
+Publication creates a `catalog-vN` tag and a GitHub release with the
+complete `catalog-bundle.json` for that version. It leaves the GitHub Latest
+app release selection alone. Once the uploaded asset matches the preview
+checksum, publication advances the [catalog update manifest][manifest] on
+the `catalog-updates` branch. That stable URL becomes available after the
+first publication. Clients can check it independently of app releases. It
+contains the source commit, version, bundle URL, SHA-256, retirements, and
+takedowns. Merging catalog records leaves the published version in place.
+If a release exists but publication stopped before advancing the manifest,
+rerun the same approved publish command. Resolve any incomplete draft before
+retrying.
+
+## Correct an individual entry
+
+Make corrections in the default branch, then preview and publish a new batch.
+To restore earlier content, copy it into the affected record's next revision
+and review its dependencies. Published revisions remain immutable.
+
+In [dispositions.json](../catalog/dispositions.json), a retirement names a
+collection and stable ID. It tells clients to stop offering new practice
+while leaving existing history available. Remove that individual retirement
+to restore it in a corrective release. A takedown names a collection, ID, and
+exact revision. The full release bundle omits it, and every subsequent
+manifest retains the takedown for background checks. Correct or take down
+dependent records in the same batch when removing their dependency would
+invalidate the bundle. Review all affected revisions when the same material
+appears more than once.
+
+Client refresh and takedown reconciliation are tracked by [#124][refresh].
+Contributor entry points and notifications are tracked by [#123][intake]
+and [#125][notifications].
+
+[forms]: https://github.com/x7n/offerbound/issues/new/choose
+[manifest]: https://raw.githubusercontent.com/x7n/offerbound/catalog-updates/manifest.json
+[refresh]: https://github.com/x7n/offerbound/issues/124
+[intake]: https://github.com/x7n/offerbound/issues/123
+[notifications]: https://github.com/x7n/offerbound/issues/125
