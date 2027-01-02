@@ -52,13 +52,13 @@ const source = {
   connections: ["codex"], monitor: { token: tenant, revision: 1, dismissed: [dismissed] }, attempts: [],
 };
 
-async function seed(page: Page, address: string) {
+async function seed(page: Page, address: string, fixture = source) {
   await page.goto(address);
   await page.evaluate(({ key, general, tenantKey, tenant, source, defaults }) => {
     localStorage.setItem(key, JSON.stringify(source));
     localStorage.setItem(general, JSON.stringify({ ...defaults, obsolete: "local" }));
     localStorage.setItem(tenantKey, tenant);
-  }, { key, general, tenantKey, tenant, source, defaults });
+  }, { key, general, tenantKey, tenant, source: fixture, defaults });
   await page.reload();
 }
 
@@ -269,6 +269,62 @@ test.describe("test-gated setup migration", () => {
     }
   });
 
+  test("an imported watch needs a successful probe before scoped local sync", async ({ page, browser, baseURL }) => {
+    const fixture = structuredClone(source);
+    const otherBoard = "cedar-example";
+    const unselected = { ...fixture.companies[0].roles[0], id: "a0000000-1000-4000-8000-000000000007", title: "Designer", watch: false };
+    fixture.companies[0].roles.push(unselected);
+    fixture.companies.push({
+      id: "a0000000-1000-4000-8000-000000000008", name: "Cedar Example",
+      monitor: { ...settings, board: otherBoard },
+      roles: [{ ...unselected, id: "a0000000-1000-4000-8000-000000000009", watch: true }],
+    });
+    fixture.monitor.dismissed.push(`https://job-boards.greenhouse.io/${otherBoard}/jobs/99`);
+    await seed(page, baseURL + "/agents", fixture);
+    const archive = await download(page);
+    const restored = await browser.newPage();
+    try {
+      await restored.goto(baseURL + "/agents");
+      await preview(restored, archive);
+      const requests: unknown[] = [];
+      let ready = false;
+      await restored.route("**/local-watches", route => {
+        const body = route.request().postDataJSON();
+        requests.push(body);
+        if (!ready) return route.fulfill({ status: 503 });
+        if (body === null) return route.fulfill({ status: 204 });
+        return route.fulfill({ json: [{ id: companyId, next: Date.now() + 60000, matches: [] }] });
+      });
+      await restored.getByRole("button", { name: "Import targets" }).click();
+      await expect(restored.getByText("Target import complete.")).toBeVisible();
+      await restored.goto(baseURL + "/targets?company=" + companyId + "&view=Openings");
+      const start = restored.getByRole("button", { name: "Start watch" });
+      await expect(start).toBeEnabled();
+      const before = await inventory(restored);
+      expect(before.tenant).toBeNull();
+      expect(requests).toEqual([]);
+      await start.click();
+      await expect(restored.getByText("Start the local service to enable monitoring.")).toBeVisible();
+      expect(requests).toEqual([null]);
+      expect(await inventory(restored)).toEqual(before);
+
+      ready = true;
+      await start.click();
+      await expect(restored.getByText("Watch active", { exact: true })).toBeVisible();
+      const saved = await inventory(restored);
+      expect(saved.tenant).toEqual(expect.any(String));
+      expect(saved.tenant).not.toBe(tenant);
+      expect(saved.plan.monitor.token).toBe(saved.tenant);
+      expect(requests).toEqual([null, null, {
+        token: saved.tenant, previous: 0, revision: 1,
+        watches: [{
+          id: companyId, board, cadence: "Weekly", paused: false,
+          roles: [{ id: roleId, title: "Platform engineer" }], excluded: [11],
+        }],
+      }]);
+    } finally { await restored.close(); }
+  });
+
   test("a companion read failure prevents download", async ({ page }) => {
     const service = await companion();
     try {
@@ -335,22 +391,29 @@ test.describe("test-gated setup migration", () => {
     const manifest = JSON.parse(await zip.file("manifest.json")!.async("string"));
     const collection = manifest.records.find(({ collection }: { collection: string }) => collection === "setup");
     const [portable] = JSON.parse(await zip.file(collection.path)!.async("string"));
-    portable.companion = { status: "available", reports: [], usage: { since: 9e15, requests: [] } };
-    const bytes = Buffer.from(JSON.stringify([portable]));
-    collection.bytes = bytes.length;
-    collection.sha256 = createHash("sha256").update(bytes).digest("hex");
-    zip.file(collection.path, bytes);
-    zip.file("manifest.json", JSON.stringify(manifest));
-    const archive = await zip.generateAsync({ type: "nodebuffer", compression: "STORE" });
+    async function archiveWithUsage(since: number, time: number) {
+      const requests = [{ time, feature: "behavioral", provider: profile.provider, model: profile.engine, usage: {} }];
+      portable.companion = { status: "available", reports: [], usage: { since, requests } };
+      const bytes = Buffer.from(JSON.stringify([portable]));
+      collection.bytes = bytes.length;
+      collection.sha256 = createHash("sha256").update(bytes).digest("hex");
+      zip.file(collection.path, bytes, { createFolders: false });
+      zip.file("manifest.json", JSON.stringify(manifest));
+      return zip.generateAsync({ type: "nodebuffer", compression: "STORE" });
+    }
     const destination = await browser.newContext();
     try {
       const restored = await destination.newPage();
       await restored.goto(baseURL + "/agents");
-      await restored.getByLabel("Target archive file").setInputFiles({
-        name: "fixture.offerbound-export", mimeType: "application/zip", buffer: archive,
-      });
-      await expect(restored.getByText("Invalid or unsupported target archive.")).toBeVisible();
-      expect((await inventory(restored)).generation).toBeNull();
+      for (const [since, time] of [[9e15, now], [now, 9e15]]) {
+        await preview(restored, await archiveWithUsage(now, now));
+        await restored.getByLabel("Target archive file").setInputFiles({
+          name: "fixture.offerbound-export", mimeType: "application/zip", buffer: await archiveWithUsage(since, time),
+        });
+        await expect(restored.getByText("Invalid or unsupported target archive.")).toBeVisible();
+        await expect(restored.getByRole("button", { name: "Import targets" })).toHaveCount(0);
+        expect((await inventory(restored)).generation).toBeNull();
+      }
     } finally { await destination.close(); }
   });
 
