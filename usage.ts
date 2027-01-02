@@ -1,13 +1,15 @@
 import { z } from "zod";
 import { providers, usage, type Receipt } from "./agents";
+import { chatQuestionType } from "./floating/protocol";
 import type { Plan } from "./plan";
-import { estimate, tokens } from "./prices";
+import { estimate, inputTokens, tokens } from "./prices";
 
 // Unknown names from a newer log still get a row under their stored name.
 export const features: Record<string, string> = {
   resume: "Resume evaluation",
   behavioral: "Behavioral answer evaluation",
   design: "System design evaluation",
+  floating: "Floating Bot",
 };
 
 const timestamp = z.int().min(0).max(8.64e15);
@@ -19,6 +21,8 @@ const entry = z.object({
   usage,
   cost: z.number().nonnegative().optional(),
   rate: z.string().optional(),
+  companyId: z.uuid().optional(),
+  questionType: chatQuestionType.optional(),
 });
 export const usageLog = z.object({ since: timestamp, requests: z.array(entry) });
 export type UsageLog = z.infer<typeof usageLog>;
@@ -79,15 +83,46 @@ function sumKnown(values: (number | undefined)[]) {
   return values.length && !known.length ? undefined : known.reduce((sum, value) => sum + value, 0);
 }
 
+function totalInput(entries: Entry[]) {
+  if (!entries.some(e => e.feature === "floating")) return sumKnown(entries.map(e => e.usage.input));
+  let total = 0;
+  for (const { provider, usage } of entries) {
+    const input = inputTokens(provider, usage);
+    if (input === undefined) return;
+    total += input;
+  }
+  return total;
+}
+
 function summarize(entries: Entry[]) {
   return {
     spend: sumKnown(entries.map(e => e.cost)),
     tokens: sumKnown(entries.map(e => tokens(e.provider, e.usage))),
-    input: sumKnown(entries.map(e => e.usage.input)),
+    input: totalInput(entries),
     output: sumKnown(entries.map(e => e.usage.output)),
     count: entries.length,
     incomplete: entries.filter(e => e.cost === undefined).length,
   };
+}
+
+function chatTotals(entries: Entry[]) {
+  return {
+    count: entries.length,
+    input: totalInput(entries),
+    output: sumKnown(entries.map(e => e.usage.output)),
+    cached: sumKnown(entries.map(({ provider, usage }) => {
+      const input = inputTokens(provider, usage);
+      // A missing total cannot invalidate a reported cache read.
+      if (input !== undefined && usage.cacheRead !== undefined && usage.cacheRead > input) return;
+      return usage.cacheRead;
+    })),
+  };
+}
+
+function chatBreakdown(entries: Entry[], field: "companyId" | "questionType") {
+  return [...Map.groupBy(entries, entry => entry[field])]
+    .map(([key, rows]) => ({ key, ...chatTotals(rows) }))
+    .sort((a, b) => b.count - a.count);
 }
 
 export function report(entries: Entry[], first: string, last: string, grouping: Grouping) {
@@ -100,12 +135,18 @@ export function report(entries: Entry[], first: string, last: string, grouping: 
     day.push(e);
     selected.push(e);
   }
+  const chats = selected.filter(entry => entry.feature === "floating");
   return {
     ...summarize(selected),
     days: [...days].map(([day, rows]) => ({ day, ...summarize(rows) })),
     groups: [...Map.groupBy(selected, groupings[grouping])]
       .map(([name, rows]) => ({ name, ...summarize(rows) }))
       .sort((a, b) => (b.spend ?? -1) - (a.spend ?? -1) || a.name.localeCompare(b.name)),
+    floating: {
+      ...chatTotals(chats),
+      companies: chatBreakdown(chats, "companyId"),
+      questions: chatBreakdown(chats, "questionType"),
+    },
   };
 }
 

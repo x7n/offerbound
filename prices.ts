@@ -41,12 +41,17 @@ export const reported = "reported";
 
 type Counts = Receipt["usage"];
 
-export function tokens(provider: string, { input, output, cacheRead, cacheWrite }: Counts) {
-  if (input === undefined || output === undefined) return;
+export function inputTokens(provider: string, { input, cacheRead, cacheWrite }: Counts) {
   // Codex counts cached input inside input. Claude Code reports it separately.
-  if (provider === "codex") return input + output;
-  if (provider !== "claude" || cacheRead === undefined || cacheWrite === undefined) return;
-  return input + output + cacheRead + cacheWrite;
+  if (provider === "codex") return input;
+  if (provider !== "claude" || input === undefined || cacheRead === undefined || cacheWrite === undefined) return;
+  return input + cacheRead + cacheWrite;
+}
+
+export function tokens(provider: string, usage: Counts) {
+  const input = inputTokens(provider, usage);
+  if (input === undefined || usage.output === undefined) return;
+  return input + usage.output;
 }
 
 export function estimate(provider: string, model: string, usage: Counts, time: number) {

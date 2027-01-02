@@ -7,8 +7,8 @@ import { judgment } from "./coaching";
 import { z } from "zod";
 import type { Company, Plan, Role } from "./plan";
 
-import { formats, roundTypes, specialties, minutes } from "./processDraft";
-export { roundTypes };
+import { formats, questionTypes, roundTypes, specialties, minutes } from "./processDraft";
+export { questionTypes, roundTypes };
 export const statuses = [
   "Applied",
   "Recruiter screen",
@@ -46,7 +46,6 @@ export const signal = z.object({
   notes: z.string(),
 });
 const category = z.enum(Object.keys(categoryLabels) as (keyof typeof categoryLabels)[]);
-export const questionTypes = [...formats, "Recruiter Screen"] as const;
 export const legacyPrompt = z.object({
   id: z.uuid(),
   type: z.enum(formats),
@@ -234,6 +233,10 @@ export type Prompt = z.infer<typeof prompt>;
 export type Application = z.infer<typeof application>;
 export type Scheduled = z.infer<typeof scheduled>;
 export type Practice = z.infer<typeof practice>;
+
+export function displayedQuestionType(question: Prompt) {
+  return question.catalog?.type.name ?? question.type;
+}
 
 export function canPractice(question: Prompt) {
   return question.type !== "Coding" && question.type !== "Recruiter Screen";

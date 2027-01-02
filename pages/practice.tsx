@@ -4,6 +4,7 @@ import { useRef, useState } from "react";
 import { Check } from "lucide-react";
 import { Questions } from "../CompanyLibrary";
 import { CompanyEditors } from "../CompanyEditor";
+import { usePracticeContext } from "../floating/context";
 import { questions } from "../plan";
 
 import {
@@ -14,7 +15,9 @@ import {
   type TargetNavigation,
 } from "../readiness";
 
-type Props = TargetNavigation & { onSaved: (message: string, pendingNavigation: boolean) => void };
+type Props = TargetNavigation & {
+  onSaved: (message: string, pendingNavigation: boolean) => void;
+};
 
 export default function QuestionBank(props: Props) {
   const { query } = useRouter();
@@ -71,6 +74,7 @@ function Starter({
   const [draftRole] = useState(role);
   const goal = (role ?? target)?.goal;
   const question = questions.find((q) => q.id === query.question);
+  usePracticeContext(target?.id, role?.id, question);
   const back = bank ? "/practice" : practiceUrl(target, role);
   const roleChanged = !sameRole(role, draftRole);
   const missing =

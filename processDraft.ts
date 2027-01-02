@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 export const formats = ["Behavioral", "System design", "Coding"] as const;
+export const questionTypes = [...formats, "Recruiter Screen"] as const;
 export const roundTypes = ["Other", ...formats] as const;
 // These labels have no dedicated practice format. Keep their practice scope "Other".
 export const specialties = [
