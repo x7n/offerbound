@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { provider, providers } from "../agents.ts";
+import bundle from "../catalog/bundle.json" with { type: "json" };
 import { questionTypes } from "../processDraft.ts";
 
 const short = z.string().trim().min(1).max(300);
-export const chatQuestionType = z.enum([...questionTypes, "Machine Learning Design", "Practice"]);
+export const chatQuestionType = z.enum([...questionTypes, ...bundle.types.map(type => type.name), "Practice"]);
 export const messageLimit = 2000;
 export const excerptLimit = 4000;
 export const chatContext = z.strictObject({

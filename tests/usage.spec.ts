@@ -399,6 +399,27 @@ test("bank role and in-place submission sends use the visible practice scope", a
   expect((await sendChat(page)).chat.context.question).toBeUndefined();
 });
 
+test("the usage ledger counts chat without retaining an unapproved question label", async ({}, info) => {
+  const directory = info.outputPath("ledger");
+  const time = at("2026-12-31");
+  const ledger = usageLedger(directory, () => time);
+  try {
+    ledger.record(chatRequest.parse({
+      provider: "codex", engine: sol,
+      chat: { message: "Private message", previous: [], context: {
+        page: "Question Bank", resume: false,
+        question: { id: "example", type: "Private label", text: "Private prompt" },
+      } },
+    }), time);
+    const log = usageLog.parse(ledger.read());
+    expect(log.requests).toHaveLength(1);
+    expect(log.requests[0].questionType).toBeUndefined();
+  } finally {
+    ledger.close();
+  }
+  expect(await readFile(join(directory, "usage.sqlite"), "latin1")).not.toContain("Private");
+});
+
 test("catalog chat preserves the displayed type on launch and resume through the usage ledger", async ({ page }, info) => {
   const title = "Forecast demand for a ferry network";
   await prepareChat(page, { companies: [], selected: null });
