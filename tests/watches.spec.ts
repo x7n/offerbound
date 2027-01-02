@@ -240,6 +240,10 @@ test("a fresh board replaces stale titles and closed listings using the latest f
   request.watches[0].paused = true;
   db.sync(request);
   await paused;
+  const [history] = db.history(request.token);
+  expect(history).toMatchObject({ success: now - day, matches: board });
+  expect(history).not.toHaveProperty("attempt");
+  expect(history).not.toHaveProperty("outcome");
   expect(db.sync(request)?.[0]).toMatchObject({
     next: null,
     success: now - day,
@@ -256,6 +260,10 @@ test("failed completion writes expose the durable retry and retain matches", asy
   now += day;
   const reading = db.tick();
   expect(db.sync(config)?.[0].outcome).toBe("checking");
+  const [history] = db.history(config.token);
+  expect(history).toMatchObject({ success: day, matches: jobs.slice(0, 2) });
+  expect(history).not.toHaveProperty("attempt");
+  expect(history).not.toHaveProperty("outcome");
   const connection = new DatabaseSync(join(directory, "watches.sqlite"));
   connection.exec(`CREATE TRIGGER reject_write BEFORE INSERT ON tenants
     BEGIN SELECT RAISE(ABORT, 'disk full'); END`);
@@ -360,6 +368,7 @@ test("interrupted claim retries once and deleted watches cannot be resurrected",
   db.close();
   await first;
   db = open();
+  expect(db.history(config.token)).toMatchObject([{ outcome: "failed", attempt: day }]);
   expect(db.sync(config)?.[0]).toMatchObject({
     outcome: "failed",
     next: day + 900000,

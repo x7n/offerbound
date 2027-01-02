@@ -76,7 +76,7 @@ export function TargetMigration() {
   return (
     <section className="panel backup" aria-labelledby="target-migration-title" aria-busy={recovering}>
       <h2 id="target-migration-title">Mac target migration test</h2>
-      <p>Move saved companies, roles and goals to an empty workspace using an unencrypted archive.</p>
+      <p>Move saved targets, setup and history to an empty workspace using an unencrypted archive.</p>
       <div className="actions">
         <button type="button" onClick={download} disabled={busy}>Download target archive</button>
         <button type="button" className="quiet" onClick={() => picker.current?.click()} disabled={busy}>
@@ -91,8 +91,9 @@ export function TargetMigration() {
       </div>
       {review && (
         <div>
-          <p>{count(review.data.companies.length, "company", "companies")}, {count(review.data.roles.length, "role")}, {count(review.data.goals.length, "goal")}</p>
-          <ul>{review.data.companies.map(company => <li key={company.id}>{company.name}</li>)}</ul>
+          <p>{count(review.data.records.companies.length, "company", "companies")}, {count(review.data.records.roles.length, "role")}, {count(review.data.records.goals.length, "goal")}</p>
+          {review.data.setup && <p>Saved setup included. Source companion {review.data.setup.currentCompanion}. Archived history {review.data.setup.companion.status}.</p>}
+          <ul>{review.data.records.companies.map(company => <li key={company.id}>{company.name}</li>)}</ul>
           <button type="button" onClick={confirm}>Import targets</button>
         </div>
       )}

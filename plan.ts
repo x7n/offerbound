@@ -3,6 +3,7 @@ import {
   finishLegacyPublication, finishTargetGeneration, finishWorkspaceEdit,
   pendingWorkspaceEdit, reserveTargetGeneration, settledWorkspaceWrites, targetGeneration, type StorageWrite,
 } from "./migration/fence";
+import { companionHistory } from "./migration/companion";
 import { targetFields } from "./targetList";
 import { documents } from "./resume/documents";
 import { defaults } from "./preferences";
@@ -127,6 +128,9 @@ const schema = z
     answerRubrics: answerRubrics.optional(),
     documents: documents.optional(),
     monitor: identity.optional(),
+    restoredDismissals: z.array(z.string()).optional(),
+    companionHistory: companionHistory.optional(),
+    historyImportedAt: z.int().nonnegative().optional(),
     restoreId: z.uuid().optional(),
     defaults: defaults.extend({ generation: z.uuid() }).optional(),
     companies: z.array(company),
@@ -139,6 +143,9 @@ const schema = z
     attempts: z.array(attempt),
     connections: z.array(provider).default([]),
     profiles: z.array(profile).optional(),
+    unconfirmedProfiles: z.array(profile.shape.id).optional(),
+    historicalTests: z.array(receipt.shape.id).optional(),
+    localRetests: z.array(receipt.shape.id).optional(),
     // A damaged preference must not lock people out of Settings or their drafts.
     defaultProfile: profile.shape.id.optional().catch(undefined),
     destinationRevision: z.uuid().optional().catch(undefined),
@@ -192,23 +199,26 @@ export function modelConsentKey(plan: Plan, test?: Plan["tests"][number]) {
 }
 
 export function testedModels(
-  plan: Pick<Plan, "connections" | "tests" | "profiles">,
+  plan: Pick<Plan, "connections" | "tests" | "profiles" | "unconfirmedProfiles" | "historicalTests" | "localRetests">,
 ) {
-  const tested = new Set(
-    plan.tests.filter((test) => test.outcome === "Completed").map(receiptIdentity),
-  );
+  const historical = new Set(plan.historicalTests);
+  const retests = new Set(plan.localRetests);
+  const tests = plan.tests.filter(test => !historical.has(test.id));
+  const tested = new Set(tests.filter(test => test.outcome === "Completed").map(receiptIdentity));
   const latest = new Map<string, boolean>();
   const seen = new Set<string>();
   // Receipts are newest first. Failed retests block older successes across
   // shortcuts, even after removal. A failed first connection grants nothing.
-  return plan.tests.filter((test) => {
+  return tests.filter((test) => {
     const { provider, engine, outcome } = test;
     const id = receiptIdentity(test);
     const model = provider + "/" + engine;
-    if ((test.profileId !== provider && !tested.has(id)) ||
+    const unconfirmed = plan.unconfirmedProfiles?.includes(id);
+    if ((test.profileId !== provider && !tested.has(id) && !retests.has(test.id)) ||
         !plan.connections.includes(provider) ||
         !providers[provider].engines.includes(engine)) return false;
     if (outcome === "Completed") {
+      if (unconfirmed) return false;
       const saved = plan.profiles
         ? plan.profiles.some((p) => p.provider === provider && p.id === id &&
             (!test.profileId || p.engine === engine))
@@ -224,7 +234,7 @@ export function testedModels(
   });
 }
 // A connection or a successful test alone is never a sharing destination.
-export function defaultModel(plan: Pick<Plan, "connections" | "tests" | "profiles" | "defaultProfile">) {
+export function defaultModel(plan: Pick<Plan, "connections" | "tests" | "profiles" | "unconfirmedProfiles" | "historicalTests" | "localRetests" | "defaultProfile">) {
   const profiles = plan.profiles?.filter((p) => p.id === plan.defaultProfile);
   if (profiles?.length !== 1) return;
   const [profile] = profiles;
@@ -287,7 +297,7 @@ export function activeGeneration() {
   return id === null ? null : z.uuid().parse(id);
 }
 
-const writerLock = "offerbound-plan-writers";
+export const writerLock = "offerbound-plan-writers";
 
 export function restorePending() {
   return localStorage.getItem(pendingKey) !== null;

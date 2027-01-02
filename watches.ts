@@ -53,7 +53,7 @@ export type Report = {
 // Only send posting IDs on boards the user explicitly chose to monitor.
 export function projection(plan: Plan): Config[] {
   const links = [
-    ...(plan.monitor?.dismissed ?? []),
+    ...new Set([...(plan.restoredDismissals ?? []), ...(plan.monitor?.dismissed ?? [])]),
     ...plan.companies.flatMap((c) => c.openings?.map((o) => o.source) ?? []),
   ].map(postingLink);
   return plan.companies.flatMap((c) =>

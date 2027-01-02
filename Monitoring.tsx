@@ -50,7 +50,7 @@ type Snapshot = {
   keyMismatch?: boolean;
 };
 const Reports = createContext<
-  Report[] | "pending" | "offline" | "unsynced" | "unavailable" | "blocked"
+  Report[] | null | "pending" | "offline" | "unsynced" | "unavailable" | "blocked"
 >("pending");
 export function Monitoring({
   plan,
@@ -65,6 +65,7 @@ export function Monitoring({
   const [snapshot, setSnapshot] = useState<Snapshot>();
   const { body, oversized } = syncBody(plan);
   const token = plan.monitor?.token;
+  const imported = !!plan.companionHistory;
   const empty = !!token && !plan.companies.some((c) => c.monitor);
   if (snapshot && snapshot.body !== body) setSnapshot(undefined);
   const current = snapshot?.body === body ? snapshot : undefined;
@@ -78,7 +79,7 @@ export function Monitoring({
         setSnapshot({ body, keyMismatch: true });
         return;
       }
-      if (conflict !== undefined || (body === "null" && !probe)) return;
+      if (conflict !== undefined || (body === "null" && (!probe || imported))) return;
       let reports: Report[] | undefined;
       try {
         if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
@@ -121,7 +122,7 @@ export function Monitoring({
       stale = true;
       clearTimeout(timer);
     };
-  }, [body, probe, oversized, empty, conflict, token]);
+  }, [body, probe, oversized, empty, conflict, token, imported]);
   const unavailable = !token || (empty && current?.confirmed)
     ? "unavailable"
     : current?.confirmed || current?.storageFailed
@@ -164,7 +165,7 @@ export function Monitoring({
           ? "blocked"
           : current
             ? (current.reports ?? unavailable)
-            : "pending"
+            : imported && !token ? null : "pending"
       }
     >
       {current?.storageFailed && current.reports && (
@@ -238,6 +239,8 @@ export function Controls({ company, update, plan }: Context) {
   const [error, setError] = useState("");
   const roles = company.roles.filter((r) => r.watch);
   const followed = roles.length > 0;
+  const firstImportedWatch = !!plan.companionHistory && !plan.monitor;
+  const canStart = followed && (firstImportedWatch || Array.isArray(reports));
   const report = Array.isArray(reports)
     ? reports.find((r) => r.id === company.id)
     : undefined;
@@ -342,6 +345,7 @@ export function Controls({ company, update, plan }: Context) {
         <form
           onSubmit={async (e) => {
             e.preventDefault();
+            if (!canStart) return;
             const data = new FormData(e.currentTarget);
             const board = boardFromUrl(String(data.get("board")));
             if (!board)
@@ -359,6 +363,15 @@ export function Controls({ company, update, plan }: Context) {
               },
             });
             try {
+              if (firstImportedWatch) {
+                if (location.hostname !== "127.0.0.1" || location.protocol !== "http:")
+                  return setError("Start the local service to enable monitoring.");
+                const response = await fetch("/local-watches", {
+                  method: "POST", body: "null", headers: { "Content-Type": "application/json" },
+                  redirect: "error", credentials: "omit", signal: AbortSignal.timeout(5000),
+                }).catch(() => undefined);
+                if (response?.status !== 204) return setError("Start the local service to enable monitoring.");
+              }
               if (plan.monitor) await start();
               else await startWatch(start);
             } catch {
@@ -386,7 +399,7 @@ export function Controls({ company, update, plan }: Context) {
             goes to Greenhouse.
           </p>
           {error && <p role="alert">{error}</p>}
-          <button disabled={!followed || !Array.isArray(reports)}>
+          <button disabled={!canStart}>
             Start watch
           </button>
         </form>
@@ -514,7 +527,7 @@ function MatchCard({
 }
 
 function savedSources(plan: Plan) {
-  const seen = new Set<string>();
+  const seen = new Set(plan.restoredDismissals ?? []);
   for (const company of plan.companies) {
     for (const opening of company.openings ?? []) {
       const link = postingLink(opening.source);
@@ -527,12 +540,32 @@ function savedSources(plan: Plan) {
 export function useWatchResults(navigation: TargetNavigation, companyId?: string) {
   const reports = useContext(Reports);
   const { plan } = navigation;
-  if (!plan.monitor) return { results: null };
+  const history = plan.companionHistory;
+  const restored = history?.status === "available" && history.reports.flatMap(report => {
+    const company = plan.companies.find(c => c.id === report.id);
+    if (!company || (companyId && companyId !== report.id)) return [];
+    return [(
+      <section className="panel watch-report" key={JSON.stringify(report)}>
+        <h2>{company.name} · Imported opening history</h2>
+        <p>Greenhouse · {report.board}</p>
+        {report.outcome && <p>{outcomes[report.outcome]}</p>}
+        <p>Last attempt · {time(report.attempt)}<br />Last success · {time(report.success)}</p>
+        {!!report.matches.length && <ul>{report.matches.map(match => (
+          <li key={match.source}>
+            <a href={match.source} target="_blank" rel="noreferrer">{match.title}</a>
+            {" · "}{company.roles.filter(role => match.roles.includes(role.id)).map(roleName).join(" · ")}
+          </li>
+        ))}</ul>}
+      </section>
+    )];
+  });
+  if (!plan.monitor) return { results: restored || null };
   if (!Array.isArray(reports))
     return {
-      results: !companyId && (reports === "offline" || reports === "unsynced") ? (
-        <Offline pending={reports === "unsynced"} />
-      ) : null,
+      results: <>
+        {!companyId && (reports === "offline" || reports === "unsynced") && <Offline pending={reports === "unsynced"} />}
+        {restored}
+      </>,
     };
   const seen = savedSources(plan);
   const groups = reports.flatMap((report) => {
@@ -596,5 +629,5 @@ export function useWatchResults(navigation: TargetNavigation, companyId?: string
       </section>
     );
   });
-  return { results, nextMatch };
+  return { results: <>{results}{restored}</>, nextMatch };
 }

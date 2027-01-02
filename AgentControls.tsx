@@ -32,6 +32,8 @@ type Pending =
   | {
       test: Receipt;
       connect?: Profile;
+      confirm?: Profile;
+      restoredRetest?: boolean;
       makeDefault?: boolean;
       previousSuccess?: string;
       previousIds: string[];
@@ -51,15 +53,20 @@ function lastSuccessfulTest(plan: Plan, provider: Provider) {
 
 // Reuse the provider ID so legacy receipts still identify the original shortcut.
 export function profilesFor(plan: Plan): Profile[] {
-  return plan.connections.flatMap((provider) => {
-    const saved = plan.profiles?.filter((p) => p.provider === provider);
-    if (saved?.length) return saved;
+  const connections = new Set(plan.connections);
+  const profiles = plan.profiles ?? [];
+  const connected = [...connections].flatMap((provider) => {
+    const saved = profiles.filter(p => p.provider === provider);
+    if (saved.length) return saved;
     const { name, engines } = providers[provider];
     const last = lastSuccessfulTest(plan, provider);
     return [
       { id: provider, name, provider, engine: last?.engine ?? engines[0] },
     ];
   });
+  return connected.concat(profiles.filter(p =>
+    !connections.has(p.provider) && plan.unconfirmedProfiles?.includes(p.id),
+  ));
 }
 
 export function useAgent(workspace: ReturnType<typeof usePlan>) {
@@ -95,7 +102,8 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
       );
     } else {
       next.tests = [entry.test, ...plan.tests].sort(newestFirst);
-      const { connect, previousSuccess, previousIds } = entry;
+      if (entry.restoredRetest) next.localRetests = [...(plan.localRetests ?? []), entry.test.id];
+      const { connect, confirm, previousSuccess, previousIds } = entry;
       const profiles = profilesFor(plan);
       if (
         connect &&
@@ -108,13 +116,20 @@ export function useAgent(workspace: ReturnType<typeof usePlan>) {
         if (!plan.connections.includes(connect.provider))
           next.connections = [...plan.connections, connect.provider];
       }
+      if (confirm && next.unconfirmedProfiles?.includes(confirm.id) &&
+          profiles.some(profile => profile.id === confirm.id && profile.provider === confirm.provider &&
+            profile.engine === confirm.engine && profile.name === confirm.name)) {
+        next.unconfirmedProfiles = next.unconfirmedProfiles.filter(id => id !== confirm.id);
+        if (!next.connections.includes(confirm.provider)) next.connections = [...next.connections, confirm.provider];
+      }
       // A retry may be saving into a different plan. Save the receipt only,
       // never overwrite a newer choice or revive a previously blocked default.
       if (entry.makeDefault && !pending && entry.test.outcome === "Completed") {
         next.profiles ??= profiles;
         const candidate = { ...next, defaultProfile: receiptIdentity(entry.test) };
         if (defaultModel(candidate)) next.defaultProfile = candidate.defaultProfile;
-      } else if (!defaultModel(plan) || !defaultModel(next)) {
+      } else if (!(next.defaultProfile && plan.unconfirmedProfiles?.includes(next.defaultProfile)) &&
+          (!defaultModel(plan) || !defaultModel(next))) {
         next.defaultProfile = undefined;
       }
     }
@@ -302,7 +317,8 @@ export function Connections({
   const [saving, setSaving] = useState(false);
   const busy = saving || !!agent.running || !!agent.pending;
   async function update(next: Plan, message: string) {
-    if (!defaultModel(next)) next.defaultProfile = undefined;
+    if (!defaultModel(next) && !(next.defaultProfile && next.unconfirmedProfiles?.includes(next.defaultProfile)))
+      next.defaultProfile = undefined;
     setSaving(true);
     try {
       agent.setMessage(
@@ -323,6 +339,8 @@ export function Connections({
     agent.store({
       test: { ...run.receipt, profileId: id, profileName: name },
       connect: add && run.feedback ? profile : undefined,
+      confirm: !add && run.feedback && plan.unconfirmedProfiles?.includes(id) ? profile : undefined,
+      restoredRetest: !add && plan.unconfirmedProfiles?.includes(id),
       makeDefault,
       previousSuccess: lastSuccessfulTest(plan, provider)?.id,
       previousIds: profiles
@@ -341,7 +359,7 @@ export function Connections({
   const groups = ids.filter((id) => plan.connections.includes(id)).map((provider) => ({
     provider,
     options: providers[provider].engines.flatMap<ModelOption>((engine) => {
-      const saved = profiles.filter((p) => p.provider === provider && p.engine === engine);
+      const saved = profiles.filter((p) => p.provider === provider && p.engine === engine && !plan.unconfirmedProfiles?.includes(p.id));
       const pair = { provider, engine };
       if (!saved.length) return [{ ...pair, value: provider + "/" + engine, profile: undefined }];
       return saved.map((profile) => ({ ...pair, value: profile.id, profile }));
@@ -437,7 +455,8 @@ export function Connections({
           const last = plan.tests.find((t) => receiptIdentity(t) === id);
           const supported = providers[provider].engines.includes(engine);
           const remaining = profiles.filter((p) => p.id !== id);
-          const isDefault = active?.profileId === id;
+          const unconfirmed = plan.unconfirmedProfiles?.includes(id);
+          const isDefault = active?.profileId === id || (unconfirmed && plan.defaultProfile === id);
           return (
             <section key={id} className="connection" aria-label={name}>
               <div>
@@ -446,6 +465,7 @@ export function Connections({
                 <small>
                   {providers[provider].name} · {engine}
                 </small>
+                {unconfirmed && <small>Test on this Mac to connect.</small>}
                 {!supported && (
                   <small>
                     Engine unavailable. Choose another default.
@@ -476,9 +496,12 @@ export function Connections({
                         ...plan,
                         profiles: remaining,
                         connections: plan.connections.filter((c) =>
-                          remaining.some((p) => p.provider === c),
+                          remaining.some((p) => p.provider === c && !plan.unconfirmedProfiles?.includes(p.id)),
                         ),
-                        defaultProfile: active?.profileId,
+                        defaultProfile: plan.defaultProfile !== id &&
+                          plan.defaultProfile && plan.unconfirmedProfiles?.includes(plan.defaultProfile)
+                          ? plan.defaultProfile : active?.profileId,
+                        unconfirmedProfiles: plan.unconfirmedProfiles?.filter(profileId => profileId !== id),
                       },
                       name + " removed. History and CLI login kept.",
                     )

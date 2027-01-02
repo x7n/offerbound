@@ -1,4 +1,4 @@
-# Mac target migration test
+# Mac migration test
 
 [Issue #135](https://github.com/x7n/offerbound/issues/135) establishes a
 test-only transfer between a website workspace and a fresh Mac workspace.
@@ -8,10 +8,10 @@ Use synthetic records and keep the unencrypted artifact local.
 
 ## Archive contract
 
-The `.offerbound-export` file is a ZIP with four fixed UTF-8 JSON entries.
+The `.offerbound-export` file is a ZIP with fixed UTF-8 JSON entries.
 The `manifest.json` declares format `offerbound.complete-export`, integer
-version 1, scope `target-slice`, UTC creation time, export UUID, producer
-version, and an empty attachment list. It describes three ordered
+version 1, scope `target-setup-slice`, UTC creation time, export UUID, producer
+version, and an empty attachment list. It describes ordered
 collections under `records/` by path, row count, uncompressed byte length,
 and SHA-256 digest. The scope identifies this partial test artifact so a
 later complete importer can distinguish it from a full workspace export.
@@ -22,6 +22,19 @@ later complete importer can distinguish it from a full workspace export.
   locations, and configured interview stages.
 - `goals.json` keeps stable IDs, owning company and optional role IDs,
   target dates, and weekly hours.
+- `setup.json` contains one record with effective General settings
+  including a compatible legacy time zone, named agent profiles and the
+  saved default, connection test receipts with their final outcomes,
+  reference Markdown revisions, rubrics, watch settings
+  and role selection, dismissals, pending links, and target selection.
+  The setup record distinguishes source companion availability from
+  archived history availability. An available snapshot contains completed
+  opening report fields and role-linked matches, plus the usage ledger
+  and its coverage start date.
+
+Setup can travel without any companies. Version 1 `target-slice` archives
+from #135 still require at least one company and import only the three
+target collections without applying setup.
 
 The same schema and link checks apply to export and import. Inspection
 requires declared entries only, rejects duplicate keys and IDs, and
@@ -32,10 +45,16 @@ to disk by the app.
 
 ## Snapshot and publication
 
-Export takes the shared library lock, rejects an unresolved restore
-journal, and projects the supported fields from a single active Plan
-value. It rechecks that value before releasing the lock. Export never
-creates or upgrades a library.
+Export takes the shared library and workspace writer locks, rejects an
+unresolved journal, and reads the active Plan and effective General
+settings. On loopback the same-origin companion endpoint reads the
+watch and usage SQLite stores synchronously in the process that owns
+their writes. The watch read uses the browser's owned tenant token.
+The endpoint omits that token, the next check time, and any in-flight
+attempt. A hosted-only source marks the companion unavailable
+and retains any previously imported history. A companion read error
+prevents download. Export neither schedules a check nor creates or
+upgrades a library.
 
 Preview validates the archive and checks Plan, General preferences,
 Resume and Experience for an empty destination. Import checks again
@@ -59,13 +78,24 @@ serialized generation to IndexedDB before flipping the existing Plan
 pointer. Readers see the empty workspace until the pointer changes.
 Recovery discards a staged generation before the durable decision or
 replays the committed generation if the pointer write was interrupted.
+Setup and companion history travel inside the staged Plan generation.
+General reads the restored defaults from that generation until the
+next local General edit. Openings shows imported matches as read-only
+history. Settings opens **AI usage** on the imported snapshot or shows
+that history was unavailable. Choose **Show local usage** to view or
+clear the destination's usage without changing the imported snapshot.
+Re-export retains imported history and adds companion usage recorded
+since the import. An imported watch needs a local start action. Each
+saved agent profile needs a successful local test before it can run.
+Imported test receipts never provide local authorization.
+
 Settings recovers target migration journals on reopen. Resume and
 Experience retain their common restore recovery path.
 
-Standalone roles, logos, applications, practice records, resume content,
-attachments, saved setup, and companion history are outside this test
-slice. Full archive coverage and the packaged native picker and
-real-data release acceptance remain in issues #136 through #139.
+Standalone roles, logos, applications, practice records, resume content
+and attachments are outside this slice. Full archive coverage, the
+packaged native picker, and real-data release acceptance remain in
+issues #136, #137, and #139.
 
 ## Local verification
 
@@ -82,7 +112,8 @@ npm run build
 npm test -- tests/target-migration.spec.ts
 NEXT_PUBLIC_OFFERBOUND_MIGRATION_TEST=1 npm run build
 NEXT_PUBLIC_OFFERBOUND_MIGRATION_TEST=1 npm test -- \
-  tests/target-migration.spec.ts tests/backup.spec.ts tests/targets.spec.ts
+  tests/setup-migration.spec.ts tests/target-migration.spec.ts \
+  tests/backup.spec.ts tests/targets.spec.ts
 ```
 
 To verify the same Settings and Targets paths using Playwright WebKit,
@@ -133,3 +164,16 @@ because the current test build cannot verify those records as writable.
   then reopened the role and compared target fields, IDs, order, and goal
   details after clean app relaunch. The system file picker and real-data
   transfer remain in #139.
+
+## Issue #138 acceptance fixtures
+
+The setup suite launches the loopback companion with synthetic SQLite
+files under a disposable home. It compares the source ledger and watch
+files byte for byte, checks coverage and linked matches through Settings
+and Openings after reload, and checks for local runtime requests during
+and after import. It also exercises hosted-only export, a failing SQLite
+read, rollback after staging a Plan with General settings, a stale
+source generation, and a version 1 target-only archive. It checks that
+re-export retains companion history and that a failed local retest
+blocks the same model across restored profiles. The existing backup
+suite covers v1/v2 import and optional defaults.

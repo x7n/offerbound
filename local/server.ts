@@ -4,7 +4,7 @@ import { rewriteRequest } from "../resume/rewrite.ts";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { monitoring } from "./watches.ts";
-import { syncRequest } from "../watches.ts";
+import { identity, syncRequest } from "../watches.ts";
 import { usageLedger } from "./usage.ts";
 // Only this explicitly started loopback server imports the CLI adapters.
 import { createServer } from "node:http";
@@ -52,7 +52,9 @@ const server = createServer(async (req, res) => {
   const resume = req.url === "/local-resume";
   const watches = req.url === "/local-watches";
   const usage = req.url === "/local-usage";
-  if (!chat && !watches && !resume && !usage && req.url !== "/local-assessment")
+  const history = process.env.NEXT_PUBLIC_OFFERBOUND_MIGRATION_TEST === "1" &&
+    req.url === "/local-migration-history";
+  if (!chat && !watches && !resume && !usage && !history && req.url !== "/local-assessment")
     return handle(req, res);
   res.setHeader("Cache-Control", "no-store");
   if (
@@ -88,6 +90,18 @@ const server = createServer(async (req, res) => {
       chunks.push(chunk);
     }
     const data = JSON.parse(Buffer.concat(chunks).toString());
+    if (history) {
+      const token = identity.shape.token.nullable().parse(data);
+      if (!monitor || !ledger || shutdown.signal.aborted) return res.writeHead(503).end();
+      try {
+        // Both reads run in the same turn as the writers that own these databases.
+        const snapshot = { status: "available", reports: monitor.history(token), usage: ledger.read() };
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(snapshot));
+      } catch {
+        res.writeHead(503).end();
+      }
+      return;
+    }
     if (watches) {
       if (!monitor || shutdown.signal.aborted) return res.writeHead(503).end();
       if (data === null) return res.writeHead(204).end();

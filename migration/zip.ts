@@ -14,7 +14,7 @@ export async function pack(entries: ReadonlyMap<string, Uint8Array>) {
 
 // Version 1 uses a bounded STORE-only ZIP profile. Check both directories
 // before JSZip sees any member. No comments, extra fields or data descriptors.
-export async function unpack(file: Blob, paths: ReadonlySet<string>) {
+export async function unpack(file: Blob, paths: ReadonlySet<string>, minimum: number) {
   if (file.size > archiveLimit || file.size < 22) throw Error();
   const bytes = new Uint8Array(await file.arrayBuffer());
   const view = new DataView(bytes.buffer);
@@ -24,7 +24,7 @@ export async function unpack(file: Blob, paths: ReadonlySet<string>) {
   const count = u16(end + 10);
   const central = u32(end + 16);
   if (u32(end) !== 0x06054b50 || u32(end + 4) || u16(end + 8) !== count ||
-      count !== paths.size || central + u32(end + 12) !== end || u16(end + 20)) throw Error();
+      count < minimum || count > paths.size || central + u32(end + 12) !== end || u16(end + 20)) throw Error();
 
   const names = new Set<string>();
   let cursor = central;

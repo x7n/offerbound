@@ -5,7 +5,7 @@ import { receipt } from "./agents";
 import { useLocalDate } from "./LocalDate";
 import type { Plan } from "./plan";
 import {
-  combine, report, savedUsage, shiftDay, usageLog,
+  combine, localDay, report, savedUsage, shiftDay, usageLog,
   type Grouping, type SavedReceipt, type UsageLog, type UsageReport,
 } from "./usage";
 
@@ -45,10 +45,10 @@ type Records = { log?: UsageLog; resumes?: SavedReceipt[] };
 
 const receiptCutoffKey = "offerbound.usage-cleared";
 
-function useRecords(plan: Plan, clearing: boolean) {
+function useRecords(plan: Plan, clearing: boolean, showLocal: boolean) {
   const [records, setRecords] = useState<Records>();
   useEffect(() => {
-    if (clearing) return;
+    if (clearing || !showLocal) return;
     let latest = 0;
     async function load() {
       if (document.hidden) return;
@@ -64,7 +64,7 @@ function useRecords(plan: Plan, clearing: boolean) {
       latest = -1;
       document.removeEventListener("visibilitychange", load);
     };
-  }, [plan, clearing]);
+  }, [plan, clearing, showLocal]);
   return [records, setRecords] as const;
 }
 
@@ -237,7 +237,9 @@ function DailySpend({ days }: { days: UsageReport["days"] }) {
 export function AgentUsage({ plan, children }: { plan: Plan; children: ReactNode }) {
   const today = useLocalDate();
   const [clearing, setClearing] = useState(false);
-  const [records, setRecords] = useRecords(plan, clearing);
+  const [local, setLocal] = useState(false);
+  const imported = local ? undefined : plan.companionHistory;
+  const [records, setRecords] = useRecords(plan, clearing, !imported);
   const [period, setPeriod] = useState("month");
   const [custom, setCustom] = useState({ first: today, last: today });
   const [grouping, setGrouping] = useState<Grouping>("feature");
@@ -251,11 +253,12 @@ export function AgentUsage({ plan, children }: { plan: Plan; children: ReactNode
     period === "previous" ? { first: previousEnd.slice(0, 8) + "01", last: previousEnd } :
       { first: shiftDay(today, 1 - Number(period)), last: today };
   const entries = useMemo(() => {
+    if (imported) return imported.status === "available" ? imported.usage.requests : undefined;
     if (!records) return;
     const cutoff = Number(localStorage.getItem(receiptCutoffKey));
     const receipts = savedUsage(plan, records.resumes ?? []).filter(row => row.time >= cutoff);
     return combine(receipts, records.log);
-  }, [plan, records]);
+  }, [plan, records, imported]);
   const data = useMemo(() => entries && report(entries, first, last, grouping),
     [entries, first, last, grouping]);
 
@@ -299,7 +302,7 @@ export function AgentUsage({ plan, children }: { plan: Plan; children: ReactNode
   return <>
     <section className="panel usage" aria-labelledby="usage-title">
       <div className="setting-row usage-header">
-        <div><h2 id="usage-title">AI usage</h2><p>Usage recorded by OfferBond on this device.</p></div>
+        <div><h2 id="usage-title">AI usage</h2><p>{imported ? "Imported usage history." : "Usage recorded by OfferBond on this device."}</p></div>
         <div className="usage-period">
           <select aria-label="Date range" value={period} onChange={e => {
             if (e.target.value === "custom") setCustom({ first, last });
@@ -314,6 +317,9 @@ export function AgentUsage({ plan, children }: { plan: Plan; children: ReactNode
             {first !== last && " – " + shortDay(last, true)} · Local time</small>
         </div>
       </div>
+      {plan.companionHistory && <button type="button" className="quiet" onClick={() => setLocal(!local)}>
+        {local ? "Show imported usage" : "Show local usage"}
+      </button>}
       {period === "custom" && <form className="usage-custom" autoComplete="off" onSubmit={apply}>
         <label>From<input type="date" name="first" required max={today} defaultValue={first}
           onInput={() => until.current?.setCustomValidity("")} /></label>
@@ -322,7 +328,9 @@ export function AgentUsage({ plan, children }: { plan: Plan; children: ReactNode
         <button>Apply</button>
       </form>}
       <div role="status">
-        {!data ? <p>Reading recorded usage…</p> : <>
+        {imported?.status === "unavailable" ? (
+          <p className="usage-muted">Companion usage history was unavailable in the export.</p>
+        ) : !data ? <p>Reading recorded usage…</p> : <>
           <dl className="usage-summary" aria-label="Usage summary">
             <div><dt>Estimated spend</dt><dd>{money(data.spend)}</dd>
               <small>{data.incomplete && data.spend !== undefined ? "Known costs only" : "USD"}</small></div>
@@ -331,8 +339,9 @@ export function AgentUsage({ plan, children }: { plan: Plan; children: ReactNode
             <div><dt>AI calls</dt><dd>{number.format(data.count)}</dd></div>
           </dl>
           {!!data.incomplete && <p className="usage-incomplete">{number.format(data.incomplete)} of {number.format(data.count)} AI calls have unknown costs.</p>}
-          {!records?.log && <p className="usage-muted">Showing saved receipts only. The full usage log needs <code>npm run local</code>.</p>}
-          {!records?.resumes && <p className="usage-muted">Could not read earlier resume evaluations.</p>}
+          {imported?.status === "available" && <p className="usage-muted">Companion coverage began {shortDay(localDay(imported.usage.since), true)}.</p>}
+          {!imported && !records?.log && <p className="usage-muted">Showing saved receipts only. The full usage log needs <code>npm run local</code>.</p>}
+          {!imported && !records?.resumes && <p className="usage-muted">Could not read earlier resume evaluations.</p>}
         </>}
       </div>
       {data && (data.count ? <>
@@ -352,7 +361,7 @@ export function AgentUsage({ plan, children }: { plan: Plan; children: ReactNode
       </div>)}
     </section>
     {children}
-    <section className="panel usage-history" aria-labelledby="usage-history-title">
+    {!imported && <section className="panel usage-history" aria-labelledby="usage-history-title">
       <h2 ref={historyTitle} tabIndex={-1} id="usage-history-title">Usage history</h2>
       <div className="setting-row">
         <p>{records?.log ? "Clear recorded usage across all dates." : "Start the local server to clear usage history."}</p>
@@ -370,6 +379,6 @@ export function AgentUsage({ plan, children }: { plan: Plan; children: ReactNode
           </div>
         </form>
       </dialog>
-    </section>
+    </section>}
   </>;
 }
