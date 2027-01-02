@@ -94,6 +94,28 @@ test("duplicate warnings use the latest surviving type, title and prompt", () =>
   assert.deepEqual(typeWarnings("Planning"), []);
 });
 
+test("format warnings compare exact type revisions and ordered controls after takedowns", () => {
+  const original = base.formats[0];
+  const reordered = { ...original, version: 2, steps: [...original.steps].reverse() };
+  const revised = catalog.parse({
+    ...base, formats: [original, reordered], types: [...base.types, { ...base.types[0], version: 2 }],
+  });
+  const effective = effectiveBundle(revised, {
+    ...empty, takedowns: [{ collection: "formats", id: original.id, version: 2 }],
+  });
+  const copy = { ...original, id: "copy", source: { ...source, attribution: "Another contributor" } };
+  const warnings = (...formats: typeof original[]) =>
+    contribution(issue("question type or format", { formats }), effective).warnings;
+  assert.deepEqual(warnings(copy), ["Possible duplicate format for copy@1."]);
+  assert.deepEqual(warnings({ ...copy, steps: reordered.steps }), []);
+  assert.deepEqual(warnings({ ...copy, type: { ...type, version: 2 } }), []);
+  assert.deepEqual(warnings({ ...original, version: 3 }), []);
+  const changed = structuredClone(copy);
+  changed.steps[0].sections[0].fields[0].required = false;
+  assert.deepEqual(warnings(changed), []);
+  assert.equal(warnings(changed, { ...changed, id: "another" }).length, 2);
+});
+
 test("heading removal remains eligible for validation across successive edits", () => {
   const yaml = createRequire(import.meta.url)("js-yaml");
   const workflow = yaml.load(readFileSync(".github/workflows/catalog-validation.yml", "utf8")) as {
