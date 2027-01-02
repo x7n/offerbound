@@ -1,7 +1,7 @@
 import { z } from "zod";
 
-const id = z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/);
-const version = z.int().positive();
+export const id = z.string().regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/);
+export const version = z.int().positive();
 const text = z.string().trim().min(1);
 const ref = z.strictObject({ id, version });
 // IANA's special-use registry applies to the names and their subdomains.
@@ -64,6 +64,7 @@ const bundle = z.strictObject({
   formats: z.array(format), questions: z.array(question), rubrics: z.array(rubric),
   processes: z.array(process),
 });
+export const staging = bundle.omit({ schemaVersion: true, version: true });
 type Ref = z.infer<typeof ref>;
 export type Bundle = z.infer<typeof bundle>;
 export const key = (r: Ref) => r.id + "@" + r.version;

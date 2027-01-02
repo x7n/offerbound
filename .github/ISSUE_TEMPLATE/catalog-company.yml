@@ -1,0 +1,16 @@
+name: Catalog company
+description: Add a company or propose its next revision.
+title: "[Catalog] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        This submission is public. Share only material you may redistribute and omit candidate data, private notes, and confidential interview content. Review the [catalog guidance](https://github.com/x7n/offerbound/blob/main/docs/public-catalog.md) before submitting.
+  - type: textarea
+    id: records
+    attributes:
+      label: Catalog company
+      description: Enter a JSON object with record arrays for companies. Include source category, public URL, attribution, and exact dependency versions. Review the issue preview before submitting.
+      render: json
+    validations:
+      required: true

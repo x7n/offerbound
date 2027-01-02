@@ -11,6 +11,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "playwright test",
+    "test:catalog-publication": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/catalog-publication.node.ts",
     "local": "node --experimental-strip-types local/server.ts",
     "assets": "node assets.mjs && node resume/fonts.mjs",
     "predev": "npm run assets",
@@ -44,6 +45,7 @@
     "@types/react-dom": "^19.3.0",
     "eslint": "^9.39.5",
     "eslint-config-next": "^16.5.3",
+    "js-yaml": "^4.3.3",
     "typescript": "^5.9.3"
   },
   "overrides": {
