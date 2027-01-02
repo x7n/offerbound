@@ -110,7 +110,7 @@ export function monitoring(
       if (!token) return [];
       return load(token).watches.map(({ id, config, outcome, attempt, success, matches }) => ({
         id, board: config.board, matches, success,
-        ...(outcome !== "checking" && { attempt, outcome }),
+        ...(outcome && outcome !== "checking" && attempt !== undefined && { attempt, outcome }),
       }));
     },
     revision(token: string) {

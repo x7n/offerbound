@@ -240,6 +240,10 @@ test("a fresh board replaces stale titles and closed listings using the latest f
   request.watches[0].paused = true;
   db.sync(request);
   await paused;
+  const [history] = db.history(request.token);
+  expect(history).toMatchObject({ success: now - day, matches: board });
+  expect(history).not.toHaveProperty("attempt");
+  expect(history).not.toHaveProperty("outcome");
   expect(db.sync(request)?.[0]).toMatchObject({
     next: null,
     success: now - day,

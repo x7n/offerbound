@@ -53,14 +53,20 @@ function lastSuccessfulTest(plan: Plan, provider: Provider) {
 
 // Reuse the provider ID so legacy receipts still identify the original shortcut.
 export function profilesFor(plan: Plan): Profile[] {
-  return [...(plan.profiles ?? []), ...plan.connections.flatMap((provider) => {
-    if (plan.profiles?.some(p => p.provider === provider)) return [];
+  const connections = new Set(plan.connections);
+  const profiles = plan.profiles ?? [];
+  const connected = [...connections].flatMap((provider) => {
+    const saved = profiles.filter(p => p.provider === provider);
+    if (saved.length) return saved;
     const { name, engines } = providers[provider];
     const last = lastSuccessfulTest(plan, provider);
     return [
       { id: provider, name, provider, engine: last?.engine ?? engines[0] },
     ];
-  })];
+  });
+  return connected.concat(profiles.filter(p =>
+    !connections.has(p.provider) && plan.unconfirmedProfiles?.includes(p.id),
+  ));
 }
 
 export function useAgent(workspace: ReturnType<typeof usePlan>) {

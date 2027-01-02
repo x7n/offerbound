@@ -5,7 +5,7 @@ import { postingLink } from "../greenhouse";
 import { answerRubrics, type Plan } from "../plan";
 import { defaults, type Defaults } from "../preferences";
 import { documents } from "../resume/documents";
-import { companionHistory, type CompanionHistory } from "./companion";
+import { companionHistory } from "./companion";
 import { preferences } from "../watches";
 
 const link = z.string().refine(value => postingLink(value)?.source === value);
@@ -24,6 +24,7 @@ export const setupSchema = z.strictObject({
   pendingLinks: z.array(link),
   selected: z.uuid().nullable(),
   selectedRole: z.uuid().optional(),
+  currentCompanion: z.enum(["available", "unavailable"]),
   companion: companionHistory,
 });
 export type Setup = z.infer<typeof setupSchema>;
@@ -39,6 +40,7 @@ export function validateSetup(input: unknown, companies: Plan["companies"]): Set
     owners.has(company) && unique(roles) && roles.every(id => owners.get(company)!.has(id));
   const reports = setup.companion.status === "available" ? setup.companion.reports : [];
   if (!unchanged(input, setup) ||
+      (setup.currentCompanion === "available" && setup.companion.status !== "available") ||
       !unique(setup.profiles.map(p => p.id)) || !unique(setup.tests.map(t => t.id)) ||
       (setup.defaultProfile && !setup.profiles.some(p => p.id === setup.defaultProfile)) ||
       !unique(setup.watches.map(w => w.companyId)) ||
@@ -53,7 +55,7 @@ export function validateSetup(input: unknown, companies: Plan["companies"]): Set
   return setup;
 }
 
-export function portableSetup(plan: Plan, defaults: Defaults, companion: CompanionHistory, profiles: NonNullable<Plan["profiles"]>): Setup {
+export function portableSetup(plan: Plan, defaults: Defaults, history: Pick<Setup, "currentCompanion" | "companion">, profiles: NonNullable<Plan["profiles"]>): Setup {
   return {
     defaults, profiles, defaultProfile: profiles.some(profile => profile.id === plan.defaultProfile) ? plan.defaultProfile : undefined,
     tests: plan.tests, documents: plan.documents, answerRubrics: plan.answerRubrics,
@@ -64,7 +66,7 @@ export function portableSetup(plan: Plan, defaults: Defaults, companion: Compani
     }),
     dismissed: [...new Set([...(plan.restoredDismissals ?? []), ...(plan.monitor?.dismissed ?? [])])],
     pendingLinks: plan.pendingLinks ?? [], selected: plan.selected, selectedRole: plan.selectedRole,
-    companion,
+    ...history,
   };
 }
 

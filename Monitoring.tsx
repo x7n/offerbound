@@ -50,7 +50,7 @@ type Snapshot = {
   keyMismatch?: boolean;
 };
 const Reports = createContext<
-  Report[] | "pending" | "offline" | "unsynced" | "unavailable" | "blocked"
+  Report[] | null | "pending" | "offline" | "unsynced" | "unavailable" | "blocked"
 >("pending");
 export function Monitoring({
   plan,
@@ -165,7 +165,7 @@ export function Monitoring({
           ? "blocked"
           : current
             ? (current.reports ?? unavailable)
-            : imported && !token ? "unavailable" : "pending"
+            : imported && !token ? null : "pending"
       }
     >
       {current?.storageFailed && current.reports && (

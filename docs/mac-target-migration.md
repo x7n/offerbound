@@ -26,9 +26,10 @@ later complete importer can distinguish it from a full workspace export.
   including a compatible legacy time zone, profiles and saved default,
   test receipts, reference Markdown revisions, rubrics, watch settings
   and role selection, dismissals, pending links, and target selection.
-  The companion history field declares availability. An available
-  snapshot contains completed opening report fields and role-linked
-  matches, plus the usage ledger and its coverage start date.
+  The setup record distinguishes source companion availability from
+  archived history availability. An available snapshot contains completed
+  opening report fields and role-linked matches, plus the usage ledger
+  and its coverage start date.
 
 Version 1 `target-slice` archives from #135 retain their three-collection
 contract and remain importable without applying setup.
@@ -48,9 +49,10 @@ settings. On loopback the same-origin companion endpoint reads the
 watch and usage SQLite stores synchronously in the process that owns
 their writes. The watch read uses the browser's owned tenant token.
 The endpoint omits that token, the next check time, and any in-flight
-attempt. A hosted-only source records that companion history is
-unavailable. A companion read error prevents download. Export neither
-schedules a check nor creates or upgrades a library.
+attempt. A hosted-only source marks the companion unavailable
+and retains any previously imported history. A companion read error
+prevents download. Export neither schedules a check nor creates or
+upgrades a library.
 
 Preview validates the archive and checks Plan, General preferences,
 Resume and Experience for an empty destination. Import checks again

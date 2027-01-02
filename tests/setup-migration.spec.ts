@@ -8,7 +8,8 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test, expect, type Page } from "@playwright/test";
 import JSZip from "jszip";
-import { testedModels } from "../plan";
+import { testedModels, type Plan } from "../plan";
+import { profilesFor } from "../AgentControls";
 
 const key = "offerbound.plan.v2";
 const general = "offerbound.preferences.v1";
@@ -144,6 +145,21 @@ async function companion() {
   }
 }
 
+test("profiles follow connection order and include disconnected imports once", () => {
+  const claude = { id: "claude", name: "Claude", provider: "claude", engine: "claude-sonnet-5-6" } as const;
+  const plan: Plan = {
+    companies: [], attempts: [], selected: null, tests: [], connections: ["codex", "claude"],
+    profiles: [{ ...profile, provider: "codex" }, claude, { ...otherProfile, provider: "codex" }],
+  };
+  expect(profilesFor(plan).map(p => p.id)).toEqual([profileId, otherProfile.id, claude.id]);
+  plan.connections = ["claude"];
+  plan.unconfirmedProfiles = [profileId, otherProfile.id];
+  expect(profilesFor(plan).map(p => p.id)).toEqual([claude.id, profileId, otherProfile.id]);
+  plan.connections.push("codex");
+  plan.unconfirmedProfiles = [otherProfile.id];
+  expect(profilesFor(plan).map(p => p.id)).toEqual([claude.id, profileId, otherProfile.id]);
+});
+
 test.describe("test-gated setup migration", () => {
   test.skip(process.env.NEXT_PUBLIC_OFFERBOUND_MIGRATION_TEST !== "1", "Requires the migration test build");
 
@@ -157,7 +173,7 @@ test.describe("test-gated setup migration", () => {
       const archive = await download(page);
       const exported = await inspect(archive);
       expect(exported).toMatchObject({
-        ...setup, defaults, dismissed: [dismissed],
+        ...setup, defaults, currentCompanion: "available", dismissed: [dismissed],
         watches: [{ companyId, settings, roles: [roleId] }],
         companion: { status: "available", reports: [{ id: companyId, board, attempt: now, success: now, outcome: "found", matches: [match] }] },
       });
@@ -199,10 +215,23 @@ test.describe("test-gated setup migration", () => {
       await expect(restored.getByLabel("Usage summary")).toContainText("$0.01");
       await restored.goto(service.baseURL + "/openings");
       await expect(restored.getByRole("link", { name: match.title })).toHaveAttribute("href", match.source);
+      await restored.goto(service.baseURL + "/targets?company=" + companyId + "&view=Openings");
+      await expect(restored.getByRole("button", { name: "Start watch" })).toBeEnabled();
+      await expect(restored.getByText(/Live monitoring and alerts are unavailable|Syncing watch/)).toHaveCount(0);
       expect(runtime).toEqual([]);
 
       await restored.goto(service.baseURL + "/agents");
       expect((await inspect(await download(restored))).companion).toEqual(exported.companion);
+      await restored.route("**/local-migration-history", route => route.fulfill({ status: 404 }), { times: 1 });
+      await restored.route("**/local-watches", route => route.fulfill({ status: 404 }), { times: 1 });
+      const hosted = await download(restored);
+      expect(await inspect(hosted)).toMatchObject({ currentCompanion: "unavailable", companion: exported.companion });
+      const previewPage = await browser.newPage();
+      try {
+        await previewPage.goto(service.baseURL + "/agents");
+        await preview(previewPage, hosted);
+        await expect(previewPage.getByText(/Source companion unavailable. Archived history available/)).toBeVisible();
+      } finally { await previewPage.close(); }
       const localUsage = new DatabaseSync(service.usage);
       localUsage.prepare("INSERT INTO requests VALUES (2, ?, 'design', ?, ?, 210, 50, NULL, NULL, 0.02, 'fixture')")
         .run(Date.now(), profile.provider, profile.engine);
@@ -258,7 +287,7 @@ test.describe("test-gated setup migration", () => {
   test("hosted-only history is explicit and a staged error rolls back all setup", async ({ page, browser, baseURL }) => {
     await seed(page, baseURL + "/agents");
     const archive = await download(page);
-    expect(await inspect(archive)).toMatchObject({ defaults, companion: { status: "unavailable" } });
+    expect(await inspect(archive)).toMatchObject({ defaults, currentCompanion: "unavailable", companion: { status: "unavailable" } });
     const destination = await browser.newContext();
     try {
       const restored = await destination.newPage();

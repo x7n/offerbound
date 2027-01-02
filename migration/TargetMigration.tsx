@@ -92,7 +92,7 @@ export function TargetMigration() {
       {review && (
         <div>
           <p>{count(review.data.records.companies.length, "company", "companies")}, {count(review.data.records.roles.length, "role")}, {count(review.data.records.goals.length, "goal")}</p>
-          {review.data.setup && <p>Saved setup included. Companion history {review.data.setup.companion.status}.</p>}
+          {review.data.setup && <p>Saved setup included. Source companion {review.data.setup.currentCompanion}. Archived history {review.data.setup.companion.status}.</p>}
           <ul>{review.data.records.companies.map(company => <li key={company.id}>{company.name}</li>)}</ul>
           <button type="button" onClick={confirm}>Import targets</button>
         </div>

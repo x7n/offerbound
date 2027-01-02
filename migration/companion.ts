@@ -12,7 +12,7 @@ const historicalReport = z.strictObject({
   success: timestamp.optional(),
   outcome: z.enum(["failed", "found", "empty"]).optional(),
   matches: z.array(z.strictObject({ source: posting, title: z.string().min(1), roles: z.array(z.uuid()).min(1) })),
-});
+}).refine(report => (report.attempt === undefined) === (report.outcome === undefined));
 
 export const companionHistory = z.discriminatedUnion("status", [
   z.strictObject({ status: z.literal("unavailable") }),

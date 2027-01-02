@@ -4,7 +4,7 @@ import { currentDefaults, preferencesKey } from "../LocalDate";
 import { activeGeneration, readPlanStorage, readWorkspace, restorePending, ownsWatch, writerLock } from "../plan";
 import { hasPendingRestore, libraryLock, settleRestore, withLibrary } from "../resume/store";
 import { companionHistory, type CompanionHistory } from "./companion";
-import { portableSetup, restoreSetup } from "./setup";
+import { portableSetup, restoreSetup, type Setup } from "./setup";
 import { hasWorkspaceFence, workspaceProjectionCurrent } from "./fence";
 import { inspectArchive, makeArchive, restoreTargets, targetRecords } from "./archive";
 
@@ -13,7 +13,7 @@ export class MigrationError extends Error {}
 const emptyRequired = "Choose an empty workspace before importing.";
 const sourceChanged = "The source workspace changed. Try the export again.";
 
-async function readHistory(plan: NonNullable<ReturnType<typeof readWorkspace>>["plan"]): Promise<CompanionHistory> {
+async function readHistory(plan: NonNullable<ReturnType<typeof readWorkspace>>["plan"]): Promise<Pick<Setup, "currentCompanion" | "companion">> {
   const companies = new Map(plan.companies.map(c => [c.id, new Set(c.roles.map(role => role.id))]));
   const linkedReports = (reports: Extract<CompanionHistory, { status: "available" }>["reports"]) =>
     reports.flatMap(report => {
@@ -30,7 +30,8 @@ async function readHistory(plan: NonNullable<ReturnType<typeof readWorkspace>>["
   const saved: CompanionHistory = plan.companionHistory?.status === "available"
     ? { ...plan.companionHistory, reports: linkedReports(plan.companionHistory.reports) }
     : { status: "unavailable" };
-  if (location.hostname !== "127.0.0.1" || location.protocol !== "http:") return saved;
+  const hosted = { currentCompanion: "unavailable", companion: saved } as const;
+  if (location.hostname !== "127.0.0.1" || location.protocol !== "http:") return hosted;
   const token = plan.monitor?.token;
   try {
     if (token && !ownsWatch(token)) throw Error();
@@ -43,23 +44,30 @@ async function readHistory(plan: NonNullable<ReturnType<typeof readWorkspace>>["
     if (response.status === 404 || response.status === 405) {
       // An older companion recognizes the read-only null watch probe.
       const probe = await fetch("/local-watches", { ...request, body: "null" });
-      if (probe.status === 404 || probe.status === 405) return saved;
+      if (probe.status === 404 || probe.status === 405) return hosted;
       throw Error();
     }
     if (!response.ok) throw Error();
     const data = companionHistory.parse(await response.json());
     if (data.status !== "available") throw Error();
+    const currentCompanion = data.status;
     const reports = linkedReports(data.reports);
     const cutoff = plan.historyImportedAt;
-    if (cutoff === undefined) return { ...data, reports };
+    if (cutoff === undefined) return { currentCompanion, companion: { ...data, reports } };
     const requests = data.usage.requests.filter(entry => entry.time >= cutoff);
     if (saved.status === "unavailable")
-      return { ...data, reports, usage: { since: Math.max(cutoff, data.usage.since), requests } };
+      return {
+        currentCompanion,
+        companion: { ...data, reports, usage: { since: Math.max(cutoff, data.usage.since), requests } },
+      };
     const combined = new Map([...saved.reports, ...reports].map(report => [JSON.stringify(report), report]));
     return {
-      status: "available",
-      reports: [...combined.values()],
-      usage: { since: saved.usage.since, requests: [...saved.usage.requests, ...requests] },
+      currentCompanion,
+      companion: {
+        status: "available",
+        reports: [...combined.values()],
+        usage: { since: saved.usage.since, requests: [...saved.usage.requests, ...requests] },
+      },
     };
   } catch {
     throw new MigrationError("Could not read companion history. Reconnect the local service and try again.");
