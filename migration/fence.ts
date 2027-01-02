@@ -43,6 +43,12 @@ export async function settledWorkspaceWrites(generation: string | null) {
   return fence?.kind === "edit" && fence.generation === generation ? fence.writes : [];
 }
 
+export async function workspaceProjectionCurrent(generation: string | null, read: (key: string) => string | null) {
+  const fence = await readFence();
+  return !fence || (fence.kind === "edit" && fence.generation === generation &&
+    fence.writes.every(({ key, value }) => read(key) === value));
+}
+
 async function edit<T>(run: (current: Fence | undefined) => { value?: Fence; result: T }) {
   const db = await openDB<MigrationFence>(database, 1, {
     upgrade(db) { db.createObjectStore("workspace"); },

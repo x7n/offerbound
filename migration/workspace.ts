@@ -1,8 +1,11 @@
 import { openDB } from "idb";
-import { preferencesKey } from "../LocalDate";
-import { activeGeneration, readPlanStorage, readWorkspace, restorePending } from "../plan";
+import { profilesFor } from "../AgentControls";
+import { currentDefaults, preferencesKey } from "../LocalDate";
+import { activeGeneration, readPlanStorage, readWorkspace, restorePending, ownsWatch, writerLock } from "../plan";
 import { hasPendingRestore, libraryLock, settleRestore, withLibrary } from "../resume/store";
-import { hasWorkspaceFence } from "./fence";
+import { companionHistory, type CompanionHistory } from "./companion";
+import { portableSetup, restoreSetup } from "./setup";
+import { hasWorkspaceFence, workspaceProjectionCurrent } from "./fence";
 import { inspectArchive, makeArchive, restoreTargets, targetRecords } from "./archive";
 
 export class MigrationError extends Error {}
@@ -10,16 +13,78 @@ export class MigrationError extends Error {}
 const emptyRequired = "Choose an empty workspace before importing.";
 const sourceChanged = "The source workspace changed. Try the export again.";
 
+async function readHistory(plan: NonNullable<ReturnType<typeof readWorkspace>>["plan"]): Promise<CompanionHistory> {
+  const companies = new Map(plan.companies.map(c => [c.id, new Set(c.roles.map(role => role.id))]));
+  const linkedReports = (reports: Extract<CompanionHistory, { status: "available" }>["reports"]) =>
+    reports.flatMap(report => {
+      const ids = companies.get(report.id);
+      if (!ids) return [];
+      return [{
+        ...report,
+        matches: report.matches.flatMap(match => {
+          const roles = match.roles.filter(id => ids.has(id));
+          return roles.length ? [{ ...match, roles }] : [];
+        }),
+      }];
+    });
+  const saved: CompanionHistory = plan.companionHistory?.status === "available"
+    ? { ...plan.companionHistory, reports: linkedReports(plan.companionHistory.reports) }
+    : { status: "unavailable" };
+  if (location.hostname !== "127.0.0.1" || location.protocol !== "http:") return saved;
+  const token = plan.monitor?.token;
+  try {
+    if (token && !ownsWatch(token)) throw Error();
+    const request = {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(token ?? null), cache: "no-store", redirect: "error",
+      credentials: "omit", signal: AbortSignal.timeout(5000),
+    } as const;
+    const response = await fetch("/local-migration-history", request);
+    if (response.status === 404 || response.status === 405) {
+      // An older companion recognizes the read-only null watch probe.
+      const probe = await fetch("/local-watches", { ...request, body: "null" });
+      if (probe.status === 404 || probe.status === 405) return saved;
+      throw Error();
+    }
+    if (!response.ok) throw Error();
+    const data = companionHistory.parse(await response.json());
+    if (data.status !== "available") throw Error();
+    const reports = linkedReports(data.reports);
+    const cutoff = plan.historyImportedAt;
+    if (cutoff === undefined) return { ...data, reports };
+    const requests = data.usage.requests.filter(entry => entry.time >= cutoff);
+    if (saved.status === "unavailable")
+      return { ...data, reports, usage: { since: Math.max(cutoff, data.usage.since), requests } };
+    const combined = new Map([...saved.reports, ...reports].map(report => [JSON.stringify(report), report]));
+    return {
+      status: "available",
+      reports: [...combined.values()],
+      usage: { since: saved.usage.since, requests: [...saved.usage.requests, ...requests] },
+    };
+  } catch {
+    throw new MigrationError("Could not read companion history. Reconnect the local service and try again.");
+  }
+}
+
 export async function exportTargets() {
-  const data = await navigator.locks.request(libraryLock, { mode: "shared" }, async () => {
-    const before = readPlanStorage();
-    const workspace = readWorkspace(before);
-    if (!before || !workspace || restorePending() || await hasPendingRestore()) throw new MigrationError(sourceChanged);
-    const data = targetRecords(JSON.parse(before));
-    if (restorePending() || !workspace.isCurrent()) throw new MigrationError(sourceChanged);
-    return data;
-  });
-  return makeArchive(data);
+  return navigator.locks.request(libraryLock, { mode: "shared" }, () =>
+    navigator.locks.request(writerLock, { mode: "shared" }, async () => {
+      const before = readPlanStorage();
+      const preferences = localStorage.getItem(preferencesKey);
+      const workspace = readWorkspace(before);
+      const generation = activeGeneration();
+      if (!workspace || restorePending() || await hasPendingRestore() ||
+          !await workspaceProjectionCurrent(generation, key => localStorage.getItem(key)))
+        throw new MigrationError(sourceChanged);
+      const { plan } = workspace;
+      const defaults = currentDefaults();
+      const data = targetRecords(plan);
+      const history = await readHistory(plan);
+      if (restorePending() || !workspace.isCurrent() ||
+          activeGeneration() !== generation || localStorage.getItem(preferencesKey) !== preferences)
+        throw new MigrationError(sourceChanged);
+      return makeArchive(data, portableSetup(plan, defaults, history, profilesFor(plan)));
+    }));
 }
 
 function emptyPlan() {
@@ -69,7 +134,7 @@ export async function previewTargets(file: Blob) {
 }
 
 export async function importTargets({ data, isCurrent }: Awaited<ReturnType<typeof previewTargets>>) {
-  const companies = restoreTargets(data);
+  const companies = restoreTargets(data.records);
   await withLibrary(async db => {
     const workspace = emptyPlan();
     if (!isCurrent()) throw new MigrationError(emptyRequired);
@@ -82,7 +147,9 @@ export async function importTargets({ data, isCurrent }: Awaited<ReturnType<type
     ]);
     let committed = false;
     try {
-      committed = await workspace.publish({ ...workspace.plan, companies, restoreId: id }, () => {
+      const targetPlan = { ...workspace.plan, companies, restoreId: id };
+      const next = data.setup ? restoreSetup(targetPlan, data.setup, id) : targetPlan;
+      committed = await workspace.publish(next, () => {
         emptyPlan();
         if (!isCurrent()) throw new MigrationError(emptyRequired);
       }, true);

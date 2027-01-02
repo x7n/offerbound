@@ -10,8 +10,9 @@ export const features: Record<string, string> = {
   design: "System design evaluation",
 };
 
+const timestamp = z.int().min(0).max(8.64e15);
 const entry = z.object({
-  time: z.number(),
+  time: timestamp,
   feature: z.string(),
   provider: z.string(),
   model: z.string(),
@@ -19,7 +20,7 @@ const entry = z.object({
   cost: z.number().nonnegative().optional(),
   rate: z.string().optional(),
 });
-export const usageLog = z.object({ since: z.number(), requests: z.array(entry) });
+export const usageLog = z.object({ since: timestamp, requests: z.array(entry) });
 export type UsageLog = z.infer<typeof usageLog>;
 type Entry = z.infer<typeof entry>;
 
@@ -57,7 +58,7 @@ export function combine(saved: Entry[], log?: UsageLog) {
 }
 
 export const groupings = {
-  feature: (e: Entry) => features[e.feature] ?? (e.feature || "Uncategorized"),
+  feature: (e: Entry) => Object.hasOwn(features, e.feature) ? features[e.feature] : e.feature || "Uncategorized",
   agent: (e: Entry) => Object.entries(providers).find(([id]) => id === e.provider)?.[1].name ?? e.provider,
   model: (e: Entry) => e.model,
 };

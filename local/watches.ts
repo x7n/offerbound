@@ -106,6 +106,16 @@ export function monitoring(
   }
   let closed = false;
   return {
+    history(token: string | null) {
+      if (!token) return [];
+      const row = get.get(token);
+      if (!row) return [];
+      const state: State = JSON.parse(String(row.data));
+      return state.watches.map(({ id, config, outcome, attempt, success, matches }) => ({
+        id, board: config.board, matches, success,
+        ...(outcome !== "checking" && { attempt, outcome }),
+      }));
+    },
     revision(token: string) {
       return load(token).revision;
     },
