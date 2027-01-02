@@ -167,6 +167,16 @@ test.describe("test-gated setup migration", () => {
     const service = await companion();
     const destination = await browser.newContext();
     try {
+      const chat = {
+        time: now, feature: "floating", provider: profile.provider, model: profile.engine,
+        companyId, questionType: "Behavioral", usage: { cacheRead: 12 },
+      };
+      const ledger = new DatabaseSync(service.usage);
+      ledger.prepare(`INSERT INTO requests
+        (time, feature, provider, model, company_id, question_type, cache_read)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .run(chat.time, chat.feature, chat.provider, chat.model, chat.companyId, chat.questionType, chat.usage.cacheRead);
+      ledger.close();
       await seed(page, service.baseURL + "/agents");
       const before = await inventory(page);
       const dbs = await Promise.all([readFile(service.watches), readFile(service.usage)]);
@@ -177,13 +187,14 @@ test.describe("test-gated setup migration", () => {
         watches: [{ companyId, settings, roles: [roleId] }],
         companion: { status: "available", reports: [{ id: companyId, board, attempt: now, success: now, outcome: "found", matches: [match] }] },
       });
-      expect(exported.companion.usage).toEqual({
+      const expectedUsage = {
         since: now - 24 * 3600_000,
         requests: [{
           time: now, feature: "behavioral", provider: profile.provider, model: profile.engine,
           usage: { input: 123, output: 45 }, cost: 0.01, rate: "fixture",
-        }],
-      });
+        }, chat],
+      };
+      expect(exported.companion.usage).toEqual(expectedUsage);
       expect(exported.companion.reports[0]).not.toHaveProperty("next");
       expect(await inventory(page)).toEqual(before);
       expect(await Promise.all([readFile(service.watches), readFile(service.usage)])).toEqual(dbs);
@@ -234,8 +245,8 @@ test.describe("test-gated setup migration", () => {
       } finally { await previewPage.close(); }
       const localUsage = new DatabaseSync(service.usage);
       localUsage.prepare(`INSERT INTO requests
-        (id, time, feature, provider, model, input, output, cache_read, cache_write, cost, rate)
-        VALUES (2, ?, 'design', ?, ?, 210, 50, NULL, NULL, 0.02, 'fixture')`)
+        (time, feature, provider, model, input, output, cache_read, cache_write, cost, rate)
+        VALUES (?, 'design', ?, ?, 210, 50, NULL, NULL, 0.02, 'fixture')`)
         .run(Date.now(), profile.provider, profile.engine);
       localUsage.close();
       await restored.getByRole("button", { name: "Show local usage" }).click();
@@ -246,7 +257,7 @@ test.describe("test-gated setup migration", () => {
       await expect(restored.getByLabel("Usage summary")).toContainText("$0.01");
       const recaptured = (await inspect(await download(restored))).companion;
       expect(recaptured.usage.requests).toEqual([
-        exported.companion.usage.requests[0],
+        ...expectedUsage.requests,
         expect.objectContaining({ feature: "design", cost: 0.02 }),
       ]);
 
