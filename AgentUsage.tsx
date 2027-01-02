@@ -132,7 +132,8 @@ function FloatingUsageReport({ data, companies }: { data: FloatingUsage; compani
         <dt>{label}</dt><dd><ChatMeasure row={data} measure={measure} /></dd>
       </div>)}
     </dl>
-    <p className="usage-muted">Input includes prior messages read by the model. Cached input is part of input. Counts reflect reported usage.</p>
+    <p className="usage-muted">Input includes prior messages read by the model. Cached input is part of input.
+      Input shows as unknown when a call is missing input counts. Cached input and output show reported counts.</p>
     <ChatBreakdown label="By company" dimension="Company" rows={data.companies} name={id => {
       const company = companies.find(company => company.id === id);
       return company ? <Link href={targetUrl(company)} prefetch={false}>{company.name}</Link> :

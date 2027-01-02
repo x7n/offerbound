@@ -15,6 +15,8 @@ use the current company name and open the matching company page.
 The ledger retains usage for a deleted company and shows it as unavailable.
 Input includes any prior messages the agent read. Cached input shows cache
 reads as part of input, and Claude Code input also includes cache writes.
+When a call lacks a complete input count, its group shows input as unknown
+and still shows the reported cached input and output counts.
 
 ## What is recorded
 
@@ -113,9 +115,10 @@ and metering write-failure reporting are follow-up scope.
 - Totals depend on what each agent reports. Offerbound cannot check them
   against provider records.
 - A canceled request may still have used tokens that no agent reported.
-- Settings reads usage when opened and when the page becomes visible.
-  If a Floating Bot request finishes while Settings stays open and visible,
-  reload Settings to see its usage.
+- Imported usage is a snapshot. In the local usage view, Settings reads the
+  log when opened and when the page becomes visible. If a Floating Bot
+  request finishes while Settings stays open and visible, reload Settings
+  to see its usage.
 - Someone must add a row when OpenAI changes its prices. Until then, estimates
   use the last checked price.
 - Receipts restored from another device appear only if they are dated before

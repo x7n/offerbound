@@ -102,9 +102,10 @@ function summarize(entries: Entry[]) {
 }
 
 function chatTotals(entries: Entry[]) {
+  const inputs = entries.map(reportedInput);
   return {
     count: entries.length,
-    input: sumKnown(entries.map(reportedInput)),
+    input: inputs.includes(undefined) ? undefined : sumKnown(inputs),
     output: sumKnown(entries.map(e => e.usage.output)),
     cached: sumKnown(entries.map(e => e.usage.cacheRead)),
   };

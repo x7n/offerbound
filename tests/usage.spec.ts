@@ -297,6 +297,21 @@ test("Floating Bot usage shows Codex cached input as a subset", async ({ page })
   await expect(floating.getByRole("row", { name: /No company/ }).getByRole("cell")).toHaveText(["2", "120", "60", "15"]);
 });
 
+test("Floating Bot usage keeps partial Claude cache counts visible with unknown input", async ({ page }) => {
+  const companyId = crypto.randomUUID();
+  const usage = await open(page, [
+    { ...row("2026-12-31", "floating", "claude", sonnet, { input: 16, output: 3, cacheRead: 40 }),
+      companyId, questionType: "Behavioral" },
+    { ...row("2026-12-31", "floating", "claude", sonnet, { input: 20, output: 5, cacheRead: 0, cacheWrite: 0 }),
+      companyId, questionType: "Behavioral" },
+  ], { companies: [{ id: companyId, name: "Cedar Labs" }], selected: companyId, attempts: [] });
+  const floating = usage.getByRole("region", { name: "Floating Bot usage" });
+  await expect(floating.getByRole("definition")).toHaveText(["2", "Unknown", "40", "8"]);
+  for (const name of ["Cedar Labs", "Behavioral"])
+    await expect(floating.getByRole("row", { name: new RegExp(name) }).getByRole("cell"))
+      .toHaveText(["2", "Unknown", "40", "8"]);
+});
+
 test("Settings ranks known workflow spend and opens the selected day", async ({ page }, info) => {
   const usage = await open(page, partial);
   const range = usage.getByLabel("Date range");
