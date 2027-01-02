@@ -7,7 +7,9 @@ import { DatabaseSync } from "node:sqlite";
 import { expect, test, type Page } from "@playwright/test";
 import type { Receipt } from "../agents";
 import { estimate, rates, tokens } from "../prices";
-import { report } from "../usage";
+import { report, usageLog } from "../usage";
+import { chatRequest } from "../floating/protocol";
+import { usageLedger } from "../local/usage";
 import { expectControlEdge } from "./controlEdge";
 
 const sol = "gpt-6.2-sol";
@@ -66,6 +68,25 @@ test("token totals follow each agent's cache accounting and never guess", () => 
   expect(tokens("codex", { input: 1000 })).toBeUndefined();
   expect(tokens("claude", { input: 1000, output: 200 })).toBeUndefined();
   expect(tokens("other", counts)).toBeUndefined();
+});
+
+test("Floating Bot preserves reported cache reads when input is unknown", () => {
+  const day = "2026-12-31";
+  const entries = [
+    row(day, "floating", "claude", sonnet, { input: 5, cacheRead: 40, output: 3 }),
+    row(day, "floating", "codex", sol, { input: 10, cacheRead: 0, output: 2 }),
+    row(day, "floating", "codex", sol, { input: 4, cacheRead: 5 }),
+  ];
+  const result = report(entries, day, day, "feature");
+  const totals = { count: 3, input: undefined, cached: 40, output: 5 };
+  expect(result.floating).toMatchObject({ ...totals, companies: [totals], questions: [totals] });
+  for (const grouping of ["feature", "agent", "model"] as const) {
+    const grouped = report(entries, day, day, grouping);
+    expect(grouped).toMatchObject({ input: undefined, tokens: 12, days: [{ input: undefined }] });
+    const incomplete = grouping === "feature" ? "Floating Bot" : grouping === "agent" ? "Claude Code" : sonnet;
+    expect(grouped.groups).toContainEqual(expect.objectContaining({ name: incomplete, input: undefined }));
+  }
+  expect(report([entries[2]], day, day, "feature").floating.cached).toBeUndefined();
 });
 
 test("estimates use the reported cost or an exact dated price row", () => {
@@ -284,6 +305,148 @@ esac
     expect(await readFile(file, "latin1")).not.toContain("Private");
   } finally {
     await stop();
+  }
+});
+
+async function prepareChat(page: Page, plan: object) {
+  await page.addInitScript(({ plan, engine }) => {
+    if (localStorage.getItem("offerbound.plan.v2")) return;
+    localStorage.setItem("offerbound.plan.v2", JSON.stringify({
+      attempts: [], ...plan, connections: ["codex"], defaultProfile: "codex",
+      profiles: [{ id: "codex", provider: "codex", engine, name: "Codex" }],
+      tests: [{ id: crypto.randomUUID(), date: new Date().toISOString(), provider: "codex", engine,
+        outcome: "Completed", usage: {} }],
+    }));
+  }, { plan, engine: sol });
+  await page.route("**/local-chat", route => route.fulfill({ json: {
+    feedback: { text: "Synthetic reply", rewrite: false, sources: [], searchUnavailable: false }, usage: {},
+  } }));
+}
+
+async function sendChat(page: Page) {
+  await page.getByRole("button", { name: "Floating Bot", exact: true }).click();
+  const panel = page.getByRole("dialog", { name: "Floating Bot" });
+  await panel.getByRole("textbox", { name: "Message" }).fill("Review my approach");
+  const sent = page.waitForRequest("**/local-chat");
+  await panel.getByRole("button", { name: "Send", exact: true }).click();
+  const body = chatRequest.parse((await sent).postDataJSON());
+  await expect(panel.getByText("Synthetic reply", { exact: true }).last()).toBeVisible();
+  await panel.getByRole("button", { name: "Close chat" }).click();
+  return body;
+}
+
+test("moving a starter draft to independent practice clears the company on send", async ({ page }) => {
+  const company = { id: crypto.randomUUID(), name: "Cedar Labs" };
+  await prepareChat(page, { companies: [company], selected: company.id });
+  await page.goto("/practice?question=incident&company=" + company.id + "&role=" + crypto.randomUUID());
+  const draft = page.getByLabel("Your response");
+  await draft.fill("Pause rollout.");
+  await page.getByRole("button", { name: "Move draft to independent practice" }).click();
+  await expect(draft).toHaveValue("Pause rollout.");
+  const { context } = (await sendChat(page)).chat;
+  expect(context.question).toMatchObject({ id: "incident", type: "Practice" });
+  expect(context).not.toHaveProperty("company");
+  expect(context).not.toHaveProperty("role");
+});
+
+test("starter chat keeps its draft company across a selection change and assessment", async ({ page, context }) => {
+  const cedar = { id: crypto.randomUUID(), name: "Cedar" };
+  const lake = { id: crypto.randomUUID(), name: "Lake" };
+  const attempt = { id: crypto.randomUUID(), company: cedar.id, question: "incident",
+    prompt: "Saved rollout prompt", response: "Pause rollout.", date: new Date().toISOString() };
+  await prepareChat(page, { companies: [cedar, lake], selected: cedar.id, attempts: [attempt] });
+  await page.goto("/practice?question=incident");
+  await expect(page.getByText("Cedar", { exact: true })).toBeVisible();
+  const other = await context.newPage();
+  await other.goto("/");
+  await other.evaluate(id => {
+    const key = "offerbound.plan.v2";
+    const plan = JSON.parse(localStorage.getItem(key)!);
+    plan.selected = id;
+    plan.companies[0].name = "Cedar Labs";
+    localStorage.setItem(key, JSON.stringify(plan));
+  }, lake.id);
+  await expect(page.getByText("Cedar Labs", { exact: true })).toBeVisible();
+  await other.close();
+  expect((await sendChat(page)).chat.context).toMatchObject({ company: { id: cedar.id }, question: { type: "Practice" } });
+  await page.goto("/assess?id=" + attempt.id);
+  await expect(page.getByText(attempt.prompt, { exact: true })).toBeVisible();
+  expect((await sendChat(page)).chat.context).toMatchObject({
+    company: { id: cedar.id }, question: { type: "Practice", id: "incident", text: attempt.prompt },
+  });
+});
+
+test("bank role and in-place submission sends use the visible practice scope", async ({ page }) => {
+  const role = { id: crypto.randomUUID(), title: "Engineer", level: "Staff", location: "" };
+  const question = { id: crypto.randomUUID(), text: "A staff decision?", type: "Behavioral",
+    detail: "", roles: [role.id], criteria: ["Judgment"] };
+  const saved = { ...question, text: "A past decision?" };
+  const company = { id: crypto.randomUUID(), name: "Cedar", roles: [role], questions: [question],
+    sessions: [{ id: crypto.randomUUID(), question: saved, role: role.id, label: "Standalone",
+      answer: "Paused rollout.", revision: 1, finished: "2026-12-31", evaluations: [], changes: [] }] };
+  await prepareChat(page, { companies: [company], selected: null });
+  await page.goto("/practice?question=incident&independent=1");
+  await page.getByRole("link", { name: "All questions" }).click();
+  await page.getByRole("button", { name: "Practice: " + question.text }).click();
+  await page.getByRole("button", { name: /^Role: Engineer/ }).click();
+  await expect(page.getByRole("heading", { name: question.text })).toBeVisible();
+  expect((await sendChat(page)).chat.context).toMatchObject({
+    company: { id: company.id }, role: role.title, question: { text: question.text, type: "Behavioral" },
+  });
+  await page.goto("/targets?company=" + company.id + "&view=Questions");
+  await page.getByText("Practice history (1)").click();
+  await page.getByRole("button", { name: "View submission" }).click();
+  await expect(page.getByRole("heading", { name: saved.text })).toBeVisible();
+  expect((await sendChat(page)).chat.context).toMatchObject({
+    company: { id: company.id }, question: { text: saved.text, type: "Behavioral" },
+  });
+  await page.getByRole("button", { name: "Back to questions" }).click();
+  expect((await sendChat(page)).chat.context.question).toBeUndefined();
+});
+
+test("the usage ledger counts chat without retaining an unapproved question label", async ({}, info) => {
+  const directory = info.outputPath("ledger");
+  const time = at("2026-12-31");
+  const ledger = usageLedger(directory, () => time);
+  try {
+    ledger.record(chatRequest.parse({
+      provider: "codex", engine: sol,
+      chat: { message: "Private message", previous: [], context: {
+        page: "Question Bank", resume: false,
+        question: { id: "example", type: "Private label", text: "Private prompt" },
+      } },
+    }), time);
+    const log = usageLog.parse(ledger.read());
+    expect(log.requests).toHaveLength(1);
+    expect(log.requests[0].questionType).toBeUndefined();
+  } finally {
+    ledger.close();
+  }
+  expect(await readFile(join(directory, "usage.sqlite"), "latin1")).not.toContain("Private");
+});
+
+test("catalog chat preserves the displayed type on launch and resume through the usage ledger", async ({ page }, info) => {
+  const title = "Forecast demand for a ferry network";
+  await prepareChat(page, { companies: [], selected: null });
+  await page.goto("/practice");
+  const ledger = usageLedger(info.outputPath("ledger"), () => at("2026-12-31"));
+  try {
+    for (const name of [title, "Resume " + title]) {
+      await page.getByRole("button", { name, exact: true }).click();
+      await expect(page.getByText("Machine Learning Design · Question v1")).toBeVisible();
+      const body = await sendChat(page);
+      expect(body.chat.context.question).toMatchObject({ type: "Machine Learning Design", text: title });
+      ledger.record(body, at("2026-12-31"));
+      if (name === title) {
+        await page.getByLabel("Prediction target (required)").fill("Hourly passengers");
+        await page.getByRole("button", { name: "Back to questions" }).click();
+      }
+    }
+    const log = usageLog.parse(ledger.read());
+    expect(report(log.requests, "2026-12-31", "2026-12-31", "feature").floating.questions)
+      .toMatchObject([{ key: "Machine Learning Design", count: 2 }]);
+  } finally {
+    ledger.close();
   }
 });
 

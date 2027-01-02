@@ -17,6 +17,9 @@ Input includes any prior messages the agent read. Cached input shows cache
 reads as part of input, and Claude Code input also includes cache writes.
 When a call lacks a complete input count, its group shows input as unknown
 and still shows the reported cached input and output counts.
+Groups that include Floating Bot calls use the same input definition for
+every call in the group, including evaluations. Evaluation-only groups
+continue to show the reported evaluation input field.
 
 ## What is recorded
 
@@ -105,8 +108,8 @@ programs and check ranking, chart navigation, both themes, dense fixtures,
 clearing and reloading history, and changing company and question context
 in one Floating Bot conversation on a migrated ledger. Visual checks cover
 320px, 768px, and 1280px. Verification uses synthetic agent responses and
-usage. The full No Mistakes run is deferred to the coordinator’s
-combined-main check after the batch merges.
+usage. The partial-counter regression checks that a reported cache read
+remains visible when the provider omits a counter needed for total input.
 
 The approved dashboard revision of [issue #114](https://github.com/x7n/offerbound/issues/114)
 uses the existing records. Expanded workflow coverage, retry and run attribution,

@@ -233,7 +233,9 @@ test.describe("test-gated setup migration", () => {
         await expect(previewPage.getByText(/Source companion unavailable. Archived history available/)).toBeVisible();
       } finally { await previewPage.close(); }
       const localUsage = new DatabaseSync(service.usage);
-      localUsage.prepare("INSERT INTO requests VALUES (2, ?, 'design', ?, ?, 210, 50, NULL, NULL, 0.02, 'fixture')")
+      localUsage.prepare(`INSERT INTO requests
+        (id, time, feature, provider, model, input, output, cache_read, cache_write, cost, rate)
+        VALUES (2, ?, 'design', ?, ?, 210, 50, NULL, NULL, 0.02, 'fixture')`)
         .run(Date.now(), profile.provider, profile.engine);
       localUsage.close();
       await restored.getByRole("button", { name: "Show local usage" }).click();

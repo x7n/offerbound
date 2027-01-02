@@ -234,6 +234,10 @@ export type Application = z.infer<typeof application>;
 export type Scheduled = z.infer<typeof scheduled>;
 export type Practice = z.infer<typeof practice>;
 
+export function displayedQuestionType(question: Prompt) {
+  return question.catalog?.type.name ?? question.type;
+}
+
 export function canPractice(question: Prompt) {
   return question.type !== "Coding" && question.type !== "Recruiter Screen";
 }

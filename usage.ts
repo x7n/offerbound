@@ -110,7 +110,12 @@ function chatTotals(entries: Entry[]) {
     count: entries.length,
     input: totalInput(entries),
     output: sumKnown(entries.map(e => e.usage.output)),
-    cached: sumKnown(entries.map(e => e.usage.cacheRead)),
+    cached: sumKnown(entries.map(({ provider, usage }) => {
+      const input = inputTokens(provider, usage);
+      // A missing total cannot invalidate a reported cache read.
+      if (input !== undefined && usage.cacheRead !== undefined && usage.cacheRead > input) return;
+      return usage.cacheRead;
+    })),
   };
 }
 
