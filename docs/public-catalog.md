@@ -97,8 +97,9 @@ PR base, head, and exact description. Keep the generated issue link,
 revision, and approval intact. The workflow flags edits even on closed
 issues when the current or previous body begins with a catalog form
 heading. Edits leave the accepted branch intact. If a new revision supersedes
-the PR, close it before accepting the replacement. Review and merge the PR
-through the repository's normal checks.
+the PR, close it before accepting the replacement. Follow the
+[catalog PR gate policy](../CONTRIBUTING.md#using-no-mistakes-safely)
+before updating or merging the generated PR.
 
 ## Preview and publish a batch
 

@@ -8,7 +8,7 @@ import { delimiter, join } from "node:path";
 import { test } from "node:test";
 import { catalog } from "../catalog/contract.ts";
 import { contribution, effectiveBundle, json, prepareRelease } from "../catalog/publication.ts";
-const source = { category: "original", url: "https://github.com/synthetic/catalog", attribution: "Synthetic" };
+const source = { category: "original" as const, url: "https://github.com/synthetic/catalog", attribution: "Synthetic" };
 const company = { id: "fjord", version: 1, name: "Fjord", aliases: [], source };
 const employer = { id: "port", version: 1 };
 const family = { id: "engineering", version: 1 };

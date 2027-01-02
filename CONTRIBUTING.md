@@ -50,12 +50,21 @@ version aligned with the version bundled in the action.
 
 Every contributor and agent must publish every change (including code, docs,
 tests, configuration and assets) through the full [No Mistakes
-pipeline](https://github.com/kunchenguid/no-mistakes). For each new PR and
-every update, including fix commits, run the gate on the feature branch, let
-it open or update the PR, then verify hosted checks on the new head. Never
+pipeline](https://github.com/kunchenguid/no-mistakes). Run the gate on the
+feature branch for every new PR and update, including fix commits. Let the
+gate open or update the PR, then verify hosted checks on the new head. The
+only exception concerns who opens the catalog review PR below. Never
 bypass the gate, skip steps, use `no_ci` or push directly to the default or
 a protected branch. If the gate is unavailable, hold changes locally and
 report the blocker.
+
+[Issue #122](https://github.com/x7n/offerbound/issues/122) authorizes the
+[catalog acceptance command][accept]
+to open a linked review PR from the approved issue revision. Run the full
+No Mistakes gate against that existing PR before any update or merge.
+Hosted checks must pass on the latest head before merge.
+
+[accept]: docs/public-catalog.md#propose-and-review-contributions
 
 GitHub does not enforce this requirement here. Confirm a trusted
 installation, Git worktree support, a verified origin and default branch,
